@@ -211,4 +211,165 @@ class MonthlyRecordVerificationTest extends TestCase
         $this->assertStringStartsWith('2026-10-01', MonthlyRecordRevision::firstOrFail()->before['month']);
         $this->assertStringStartsWith('2026-09-01', MonthlyRecordRevision::firstOrFail()->after['month']);
     }
+
+    public function test_rejection_requires_independent_reviewer_reason_and_current_version(): void
+    {
+        $author = User::factory()->admin()->create();
+        $record = $this->record($author);
+        $this->actingAs($author)->post("/monthly-records/{$record->id}/reject", ['version' => 1, 'reason' => 'Wrong bill'])->assertForbidden();
+        $this->actingAs(User::factory()->role('energy_manager')->create());
+        $this->post("/monthly-records/{$record->id}/reject", ['version' => 1, 'reason' => '  '])->assertSessionHasErrors('reason');
+        $this->post("/monthly-records/{$record->id}/reject", ['version' => 9, 'reason' => 'Wrong bill'])->assertSessionHasErrors('record');
+        $this->post("/monthly-records/{$record->id}/reject", ['version' => 1, 'reason' => 'Wrong bill'])->assertSessionHasNoErrors();
+        $this->assertSame('rejected', $record->fresh()->verification_status);
+        $this->assertSame(2, $record->fresh()->version);
+        $this->assertDatabaseHas('audit_logs', ['event' => 'monthly_record.rejected', 'reason' => 'Wrong bill']);
+        $this->getJson("/monthly-records/{$record->id}/history")->assertJsonPath('data.0.after.verification_status', 'rejected')->assertJsonPath('data.0.reason', 'Wrong bill');
+        $this->get('/verification-queue?building='.$record->meter->building->code)->assertInertia(fn ($page) => $page
+            ->where('metrics.draft', 0)->has('records.data', 1)->where('records.data.0.canRemove', true));
+        $this->post("/monthly-records/{$record->id}/verify", ['version' => 2, 'confirmed_against_bill' => true])->assertSessionHasErrors('record');
+    }
+
+    public function test_only_rejected_records_can_be_removed_and_replacement_preserves_archived_history(): void
+    {
+        $record = $this->record();
+        $this->actingAs(User::factory()->admin()->create());
+        $this->delete("/monthly-records/{$record->id}", ['version' => 1])->assertForbidden();
+        $this->post("/monthly-records/{$record->id}/reject", ['version' => 1, 'reason' => 'Duplicate source'])->assertSessionHasNoErrors();
+        $this->delete("/monthly-records/{$record->id}", ['version' => 1])->assertSessionHasErrors('record');
+        $this->delete("/monthly-records/{$record->id}", ['version' => 2])->assertSessionHasNoErrors();
+        $this->assertSoftDeleted('monthly_records', ['id' => $record->id]);
+        $this->assertDatabaseHas('monthly_record_revisions', ['monthly_record_id' => $record->id, 'reason' => 'Duplicate source']);
+        $this->assertDatabaseHas('audit_logs', ['monthly_record_id' => $record->id, 'event' => 'monthly_record.removed']);
+        $this->get('/verification-queue?building='.$record->meter->building->code)->assertInertia(fn ($page) => $page->has('records.data', 0));
+        $this->get('/data-management?building='.$record->meter->building->code)->assertInertia(fn ($page) => $page->has('records.data', 0));
+        $this->post("/monthly-records/{$record->id}/verify", ['version' => 3, 'confirmed_against_bill' => true])->assertNotFound();
+        $this->post('/monthly-records', ['meter_id' => $record->meter_id, 'month' => '2026-10-01', 'kwh' => '200'])->assertSessionHasNoErrors();
+        $this->assertSame(1, MonthlyRecord::where('meter_id', $record->meter_id)->count());
+        $this->assertSame(2, MonthlyRecord::withTrashed()->where('meter_id', $record->meter_id)->count());
+        $this->assertDatabaseHas('monthly_records', ['id' => $record->id, 'kwh' => '100.000', 'verification_status' => 'rejected']);
+    }
+
+    public function test_verified_records_cannot_be_rejected_or_removed_and_rejected_edits_return_to_draft(): void
+    {
+        $record = $this->record();
+        $this->actingAs(User::factory()->admin()->create());
+        $this->post("/monthly-records/{$record->id}/verify", ['version' => 1, 'confirmed_against_bill' => true])->assertSessionHasNoErrors();
+        $this->post("/monthly-records/{$record->id}/reject", ['version' => 2, 'reason' => 'No'])->assertForbidden();
+        $this->delete("/monthly-records/{$record->id}", ['version' => 2])->assertForbidden();
+        $draft = $this->record();
+        $this->post("/monthly-records/{$draft->id}/reject", ['version' => 1, 'reason' => 'Wrong energy'])->assertSessionHasNoErrors();
+        $this->patch("/monthly-records/{$draft->id}/correct", ['version' => 2, 'kwh' => '250', 'reason' => 'Corrected energy from bill'])->assertSessionHasNoErrors();
+        $this->assertSame('draft', $draft->fresh()->verification_status);
+        $this->assertNull($draft->fresh()->verified_at);
+        $this->post("/monthly-records/{$draft->id}/verify", ['version' => 3, 'confirmed_against_bill' => true])->assertForbidden();
+    }
+
+    public function test_rejection_and_removal_enforce_roles_and_module_restrictions(): void
+    {
+        $record = $this->record();
+        foreach (['facilities_personnel', 'budget_officer', 'viewer'] as $role) {
+            $this->actingAs(User::factory()->role($role)->create());
+            $this->post("/monthly-records/{$record->id}/reject", ['version' => 1, 'reason' => 'Wrong'])->assertForbidden();
+            $this->delete("/monthly-records/{$record->id}", ['version' => 1])->assertForbidden();
+        }
+        $admin = User::factory()->admin()->create();
+        $admin->moduleRestrictions()->create(['module_key' => 'verification_queue']);
+        $this->actingAs($admin)->post("/monthly-records/{$record->id}/reject", ['version' => 1, 'reason' => 'Wrong'])->assertForbidden();
+        $this->delete("/monthly-records/{$record->id}", ['version' => 1])->assertForbidden();
+        $this->assertSame('draft', $record->fresh()->verification_status);
+        $this->assertDatabaseCount('monthly_record_revisions', 0);
+    }
+
+    public function test_failed_rejection_audit_rolls_back_state_and_history(): void
+    {
+        $record = $this->record();
+        AuditLog::creating(function (AuditLog $audit) {
+            if ($audit->event === 'monthly_record.rejected') {
+                throw new \RuntimeException('Synthetic audit failure');
+            }
+        });
+        try {
+            $this->actingAs(User::factory()->admin()->create())->post("/monthly-records/{$record->id}/reject", ['version' => 1, 'reason' => 'Wrong'])->assertStatus(500);
+            $this->assertSame('draft', $record->fresh()->verification_status);
+            $this->assertSame(1, $record->fresh()->version);
+            $this->assertDatabaseCount('monthly_record_revisions', 0);
+        } finally {
+            AuditLog::flushEventListeners();
+        }
+    }
+
+    public function test_verified_records_remain_available_to_edit_and_view_in_queue(): void
+    {
+        $record = $this->record();
+        $record->update(['verification_status' => 'verified']);
+        $this->actingAs(User::factory()->admin()->create())->get('/verification-queue?building='.$record->meter->building->code)
+            ->assertInertia(fn ($page) => $page->has('records.data', 1)
+                ->where('records.data.0.id', $record->id)->where('records.data.0.verificationStatus', 'verified')
+                ->where('records.data.0.canCorrect', true)->where('records.data.0.canReject', false)->where('records.data.0.canRemove', false));
+    }
+
+    public function test_queue_metrics_use_selected_building_corrections_only_and_ignore_table_filters(): void
+    {
+        $meter = Meter::factory()->create(['building_id' => Building::factory()->create(['code' => 'QUEUE_STATS'])->id]);
+        $draft = $this->record(meter: $meter);
+        $verified = MonthlyRecord::create(['meter_id' => $meter->id, 'month' => '2026-09-01', 'kwh' => 200, 'source' => 'manual', 'verification_status' => 'verified']);
+        $rejected = MonthlyRecord::create(['meter_id' => $meter->id, 'month' => '2026-08-01', 'kwh' => 300, 'source' => 'manual']);
+        MonthlyRecord::create(['meter_id' => $meter->id, 'month' => '2025-12-01', 'kwh' => 400, 'source' => 'manual', 'verification_status' => 'verified']);
+        MonthlyRecord::create(['meter_id' => $meter->id, 'month' => '2024-12-01', 'kwh' => 500, 'source' => 'manual', 'verification_status' => 'rejected'])->delete();
+        $other = $this->record();
+        $this->actingAs(User::factory()->admin()->create());
+        $this->patch("/monthly-records/{$draft->id}/correct", ['version' => 1, 'kwh' => 105, 'reason' => 'Synthetic corrected reading'])->assertSessionHasNoErrors();
+        $this->patch("/monthly-records/{$other->id}/correct", ['version' => 1, 'kwh' => 205, 'reason' => 'Other building correction'])->assertSessionHasNoErrors();
+        $this->post("/monthly-records/{$rejected->id}/reject", ['version' => 1, 'reason' => 'Synthetic rejected source'])->assertSessionHasNoErrors();
+        AuditLog::create(['event' => 'synthetic.unrelated', 'monthly_record_id' => $draft->id]);
+        AuditLog::create(['event' => 'monthly_record.corrected', 'monthly_record_id' => $draft->id]);
+        $this->get('/verification-queue?building=QUEUE_STATS&search=August&year=2026&status=rejected')
+            ->assertInertia(fn ($page) => $page->where('metrics.total', 4)->where('metrics.draft', 1)->where('metrics.verified', 2)
+                ->where('metrics.corrections', 1)->where('latestVerifiedPeriod', '2026-09-01')->where('years', ['2026', '2025'])
+                ->has('records.data', 1)->where('records.data.0.id', $rejected->id)->where('records.data.0.canRemove', true));
+        $this->get('/verification-queue?building=QUEUE_STATS&status=draft')->assertInertia(fn ($page) => $page
+            ->has('records.data', 1)->where('records.data.0.id', $draft->id)->where('records.data.0.canVerify', false)->where('metrics.corrections', 1));
+        $this->assertSame('verified', $verified->fresh()->verification_status);
+    }
+
+    public function test_queue_period_search_year_status_and_pagination_preserve_scope_and_query(): void
+    {
+        $building = Building::factory()->create(['code' => 'QUEUE_PAGE']);
+        for ($i = 0; $i < 26; $i++) {
+            $meter = Meter::factory()->create(['building_id' => $building->id]);
+            MonthlyRecord::create(['meter_id' => $meter->id, 'month' => '2026-10-01', 'kwh' => '123456.789', 'billed_demand_kw' => '0', 'source' => 'manual']);
+        }
+        MonthlyRecord::create(['meter_id' => $meter->id, 'month' => '2025-05-01', 'kwh' => 100, 'source' => 'manual', 'verification_status' => 'verified']);
+        $this->record();
+        $this->actingAs(User::factory()->role('energy_manager')->create());
+        $response = $this->get('/verification-queue?building=QUEUE_PAGE&search=October%202026&year=2026&status=draft');
+        $response->assertInertia(fn ($page) => $page->has('records.data', 25)->where('records.total', 26)->where('metrics.total', 27)
+            ->where('metrics.draft', 26)->where('metrics.verified', 1)->where('records.data.0.kwh', '123456.789')->where('records.data.0.billedDemandKw', '0.000'));
+        $next = $response->inertiaProps('records.next_page_url');
+        foreach (['building=QUEUE_PAGE', 'year=2026', 'status=draft', 'search=October'] as $parameter) {
+            $this->assertStringContainsString($parameter, $next);
+        }
+        $this->get($next)->assertInertia(fn ($page) => $page->has('records.data', 1)->where('records.from', 26)->where('records.to', 26)->where('records.next_page_url', null));
+        foreach (['2026-10', 'Oct%202026'] as $search) {
+            $this->get('/verification-queue?building=QUEUE_PAGE&search='.$search)->assertInertia(fn ($page) => $page->where('records.total', 26));
+        }
+        $this->get('/verification-queue?building=QUEUE_PAGE&year=2025&status=verified')->assertInertia(fn ($page) => $page->has('records.data', 1)->where('records.data.0.month', '2025-05-01'));
+        $this->get('/verification-queue?building=QUEUE_PAGE&search=no-match')->assertInertia(fn ($page) => $page->has('records.data', 0)->where('metrics.total', 27));
+        $this->get('/verification-queue?building=QUEUE_PAGE')->assertInertia(fn ($page) => $page->where('filters.search', '')->where('filters.year', '')->where('filters.status', 'all')->where('records.total', 27));
+    }
+
+    public function test_queue_empty_state_and_filters_do_not_add_statuses_or_mutate_records(): void
+    {
+        Building::factory()->create(['code' => 'QUEUE_EMPTY']);
+        $this->actingAs(User::factory()->admin()->create())->get('/verification-queue?building=QUEUE_EMPTY')->assertInertia(fn ($page) => $page
+            ->where('metrics.total', 0)->where('metrics.draft', 0)->where('metrics.verified', 0)->where('metrics.corrections', 0)
+            ->where('latestVerifiedPeriod', null)->has('years', 0)->has('records.data', 0));
+        $this->get('/verification-queue?building=QUEUE_EMPTY&status=pending')->assertSessionHasErrors('status');
+        $this->get('/verification-queue?building=QUEUE_EMPTY&year=invalid')->assertSessionHasErrors('year');
+        $this->get('/verification-queue?building=QUEUE_EMPTY&search[]=invalid')->assertSessionHasErrors('search');
+        $this->assertDatabaseCount('monthly_records', 0);
+        $this->assertDatabaseCount('monthly_record_revisions', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
 }

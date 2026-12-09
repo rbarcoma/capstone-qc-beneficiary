@@ -20,6 +20,23 @@ export type BuildingRow = {
 
 export type RegistryData = {
     buildings: BuildingRow[];
+    counts: {
+        totalBuildings: number;
+        totalMeters: number;
+        activeMeters: number;
+        inactiveMeters: number;
+    };
+    buildingOptions: { id: number; name: string; code: string }[];
+    filters: { search: string; meterStatus: string };
+    pagination: {
+        total: number;
+        from: number | null;
+        to: number | null;
+        currentPage: number;
+        lastPage: number;
+        prevPageUrl: string | null;
+        nextPageUrl: string | null;
+    };
     selectedBuildingCode: string | null;
     canManage: boolean;
     latestVerifiedPeriod: string | null;

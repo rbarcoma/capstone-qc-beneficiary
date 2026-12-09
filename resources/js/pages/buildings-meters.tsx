@@ -1,9 +1,11 @@
-import { Head, router, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { Building2, CircleCheck, CirclePause, Gauge, Info } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -14,6 +16,11 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+    Tooltip,
+    TooltipContent,
+    TooltipTrigger,
+} from '@/components/ui/tooltip';
 import {
     Select,
     SelectContent,
@@ -34,11 +41,19 @@ import { buildingsMeters } from '@/routes';
 import type { BuildingRow, MeterRow, RegistryData } from '@/types';
 
 export default function BuildingsMeters() {
-    const { buildings, selectedBuildingCode, canManage, latestVerifiedPeriod } =
-        usePage().props as unknown as RegistryData;
+    const {
+        buildings,
+        counts,
+        buildingOptions,
+        filters,
+        pagination,
+        selectedBuildingCode,
+        canManage,
+    } = usePage().props as unknown as RegistryData;
     const isFacilities =
         usePage().props.auth.user.role === 'facilities_personnel';
 
+    const [aboutOpen, setAboutOpen] = useState(false);
     const [buildingDialogOpen, setBuildingDialogOpen] = useState(false);
     const [meterDialogOpen, setMeterDialogOpen] = useState(false);
     const [editingBuildingId, setEditingBuildingId] = useState<number | null>(
@@ -51,9 +66,14 @@ export default function BuildingsMeters() {
         label: string;
     } | null>(null);
     const removalForm = useForm({ registry: '' });
-    const visibleBuildings = selectedBuildingCode
-        ? buildings.filter((building) => building.code === selectedBuildingCode)
-        : buildings;
+    const [search, setSearch] = useState(filters.search);
+    const [buildingFilter, setBuildingFilter] = useState(
+        selectedBuildingCode ?? 'all',
+    );
+    const [meterStatusFilter, setMeterStatusFilter] = useState(
+        filters.meterStatus,
+    );
+    const visibleBuildings = buildings;
 
     const buildingForm = useForm({
         name: '',
@@ -61,6 +81,10 @@ export default function BuildingsMeters() {
         floor_area_m2: '',
         operating_hours: '',
         notes: '',
+        register_meter: true,
+        meralco_account_ref: '',
+        tariff_class: '',
+        meter_status: 'active',
     });
 
     const meterForm = useForm({
@@ -70,10 +94,32 @@ export default function BuildingsMeters() {
         status: 'active',
     });
 
-    const pilotCaption =
-        buildings.length > 0
-            ? buildings.map((building) => building.name).join(' and ')
-            : 'No pilot buildings registered yet';
+    const summaries = [
+        {
+            title: 'Total Buildings',
+            count: counts.totalBuildings,
+            icon: Building2,
+            description: 'Buildings in your accessible registry.',
+        },
+        {
+            title: 'Total Meters',
+            count: counts.totalMeters,
+            icon: Gauge,
+            description: 'Registered meters across these buildings.',
+        },
+        {
+            title: 'Active Meters',
+            count: counts.activeMeters,
+            icon: CircleCheck,
+            description: 'Meters currently marked active.',
+        },
+        {
+            title: 'Inactive Meters',
+            count: counts.inactiveMeters,
+            icon: CirclePause,
+            description: 'Meters currently marked inactive.',
+        },
+    ];
 
     const openBuilding = (building?: BuildingRow) => {
         buildingForm.clearErrors();
@@ -87,6 +133,10 @@ export default function BuildingsMeters() {
                     : String(building.floorAreaM2),
             operating_hours: building?.operatingHours ?? '',
             notes: building?.notes ?? '',
+            register_meter: !building,
+            meralco_account_ref: '',
+            tariff_class: '',
+            meter_status: 'active',
         });
         setBuildingDialogOpen(true);
     };
@@ -111,8 +161,12 @@ export default function BuildingsMeters() {
                 setBuildingDialogOpen(false);
                 toast.success(
                     editingBuildingId
-                        ? 'Building updated.'
-                        : 'Building registered.',
+                        ? buildingForm.data.register_meter
+                            ? 'Building updated and meter added.'
+                            : 'Building updated.'
+                        : buildingForm.data.register_meter
+                          ? 'Building and meter registered.'
+                          : 'Building registered.',
                 );
             },
         };
@@ -173,14 +227,26 @@ export default function BuildingsMeters() {
         setRemoval({ kind, id, label });
     };
 
-    const filterBuilding = (code: string) => {
+    const applyFilters = () => {
         router.get(
             buildingsMeters(),
-            code === 'all' ? {} : { building: code },
             {
-                preserveState: true,
+                ...(search.trim() ? { search: search.trim() } : {}),
+                ...(buildingFilter !== 'all'
+                    ? { building: buildingFilter }
+                    : {}),
+                ...(meterStatusFilter !== 'all'
+                    ? { meter_status: meterStatusFilter }
+                    : {}),
             },
+            { preserveScroll: true },
         );
+    };
+    const resetFilters = () => {
+        setSearch('');
+        setBuildingFilter('all');
+        setMeterStatusFilter('all');
+        router.get(buildingsMeters(), {}, { preserveScroll: true });
     };
 
     return (
@@ -192,13 +258,37 @@ export default function BuildingsMeters() {
                         <p className="text-[11px] font-bold tracking-[0.06em] text-[#2e61a1] uppercase">
                             QC Energy Intelligence • Workspace
                         </p>
-                        <h1 className="mt-1.5 text-[29px] leading-9 font-semibold text-[#1c2b40]">
-                            Buildings &amp; Meters
-                        </h1>
-                        <p className="mt-2 text-[14px] text-muted-foreground">
-                            Portfolio registry: complex → building →
-                            meter/account → monthly records.
-                        </p>
+                        <div className="mt-1.5 flex items-center gap-2">
+                            <h1 className="text-[29px] leading-9 font-semibold text-[#1c2b40]">
+                                Buildings &amp; Meters
+                            </h1>
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        className="size-7 shrink-0 rounded-full text-muted-foreground hover:text-primary"
+                                        aria-label="About this module"
+                                        onClick={() => setAboutOpen(true)}
+                                    >
+                                        <Info
+                                            aria-hidden="true"
+                                            className="size-4"
+                                        />
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                    About this module
+                                </TooltipContent>
+                            </Tooltip>
+                        </div>
+                        {isFacilities && (
+                            <p className="mt-2 text-[12px] text-muted-foreground">
+                                Assigned Building Operations • Facilities
+                                Personnel
+                            </p>
+                        )}
                     </div>
                     {canManage && (
                         <div className="flex items-center gap-2.5">
@@ -206,100 +296,39 @@ export default function BuildingsMeters() {
                                 className="h-10 rounded-[9px] bg-primary px-4 text-[12px] font-semibold"
                                 onClick={() => openBuilding()}
                             >
-                                Add building
+                                + Add building
                             </Button>
-                            <Button
-                                variant="outline"
-                                className="h-10 rounded-[9px] border-border bg-card px-4 text-[12px] font-semibold text-primary"
-                                onClick={() => openMeter()}
-                                disabled={buildings.length === 0}
-                            >
-                                Register meter
-                            </Button>
-                        </div>
-                    )}
-                </div>
-
-                {isFacilities && (
-                    <p className="text-[12px] text-muted-foreground">
-                        Assigned Building Operations • Facilities Personnel
-                    </p>
-                )}
-                <div className="flex flex-wrap items-end gap-4">
-                    <div className="flex flex-col gap-1.5">
-                        <Label
-                            htmlFor="registry-building"
-                            className="text-[10px] font-bold tracking-[0.08em] text-muted-foreground uppercase"
-                        >
-                            {isFacilities ? 'Assigned building' : 'Building'}
-                        </Label>
-                        <Select
-                            value={selectedBuildingCode ?? 'all'}
-                            onValueChange={filterBuilding}
-                            disabled={buildings.length === 0}
-                        >
-                            <SelectTrigger
-                                id="registry-building"
-                                className="h-10 w-[185px] rounded-[9px] border-input bg-card text-[13px] font-bold text-[#1c2b40]"
-                            >
-                                <SelectValue placeholder="All buildings" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="all">
-                                    All buildings
-                                </SelectItem>
-                                {buildings.map((building) => (
-                                    <SelectItem
-                                        key={building.code}
-                                        value={building.code}
-                                    >
-                                        {building.name}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
-                    {!isFacilities && (
-                        <div className="flex flex-col gap-1.5">
-                            <Label
-                                htmlFor="registry-period"
-                                className="text-[10px] font-bold tracking-[0.08em] text-muted-foreground uppercase"
-                            >
-                                Latest verified period
-                            </Label>
-                            <Input
-                                id="registry-period"
-                                readOnly
-                                value={
-                                    latestVerifiedPeriod ?? 'No verified record'
-                                }
-                                className="h-10 w-[241px] rounded-[9px] border-input bg-card text-[13px] font-bold text-[#1c2b40]"
-                            />
                         </div>
                     )}
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    <MetricCard
-                        title="Registered pilot buildings"
-                        value={String(buildings.length)}
-                        caption={pilotCaption}
-                    />
-                    <MetricCard
-                        title="Meralco accounts"
-                        value="Restricted"
-                        caption="Masked in UI"
-                    />
-                    <MetricCard
-                        title="Floor-area intensity"
-                        value="Conditional"
-                        caption="Requires m²"
-                    />
-                    <MetricCard
-                        title="Operating hours"
-                        value="Optional"
-                        caption="For context"
-                    />
+                    {summaries.map((summary) => (
+                        <Card
+                            key={summary.title}
+                            className="rounded-[12px] border-border bg-card shadow-none"
+                        >
+                            <CardContent className="flex flex-col gap-2 px-5 py-4">
+                                <div className="flex items-center justify-between gap-3">
+                                    <h2 className="text-[12px] font-semibold text-muted-foreground">
+                                        {summary.title}
+                                    </h2>
+                                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
+                                        <summary.icon
+                                            aria-hidden="true"
+                                            className="size-4"
+                                        />
+                                    </span>
+                                </div>
+                                <p className="text-[23px] leading-8 font-bold text-foreground">
+                                    {summary.count.toLocaleString()}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground">
+                                    {summary.description}
+                                </p>
+                            </CardContent>
+                        </Card>
+                    ))}
                 </div>
 
                 <Card className="rounded-[13px] border-border bg-card">
@@ -309,6 +338,102 @@ export default function BuildingsMeters() {
                         </CardTitle>
                     </CardHeader>
                     <CardContent>
+                        <form
+                            className="mb-6 flex flex-wrap items-end gap-3"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                applyFilters();
+                            }}
+                        >
+                            <div className="min-w-0 flex-[2_1_240px] space-y-1">
+                                <Label htmlFor="registry-search">
+                                    Search name or code
+                                </Label>
+                                <Input
+                                    id="registry-search"
+                                    className="h-10"
+                                    maxLength={100}
+                                    value={search}
+                                    onChange={(event) =>
+                                        setSearch(event.target.value)
+                                    }
+                                />
+                            </div>
+                            <div className="min-w-0 flex-[1_1_180px] space-y-1">
+                                <Label htmlFor="registry-building">
+                                    {isFacilities
+                                        ? 'Assigned building'
+                                        : 'Building'}
+                                </Label>
+                                <Select
+                                    value={buildingFilter}
+                                    onValueChange={setBuildingFilter}
+                                >
+                                    <SelectTrigger
+                                        id="registry-building"
+                                        className="h-10 w-full"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            All buildings
+                                        </SelectItem>
+                                        {buildingOptions.map((building) => (
+                                            <SelectItem
+                                                key={building.code}
+                                                value={building.code}
+                                            >
+                                                {building.name}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="min-w-0 flex-[1_1_180px] space-y-1">
+                                <Label htmlFor="registry-meter-status">
+                                    Meter status
+                                </Label>
+                                <Select
+                                    value={meterStatusFilter}
+                                    onValueChange={setMeterStatusFilter}
+                                >
+                                    <SelectTrigger
+                                        id="registry-meter-status"
+                                        className="h-10 w-full"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            All statuses
+                                        </SelectItem>
+                                        <SelectItem value="active">
+                                            With active meters
+                                        </SelectItem>
+                                        <SelectItem value="inactive">
+                                            With inactive meters
+                                        </SelectItem>
+                                        <SelectItem value="unregistered">
+                                            No registered meters
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="flex gap-2">
+                                <Button type="submit" className="h-10">
+                                    Apply
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    className="h-10"
+                                    onClick={resetFilters}
+                                >
+                                    Reset
+                                </Button>
+                            </div>
+                        </form>
                         <Table aria-label="Building and meter registry">
                             <TableHeader>
                                 <TableRow className="border-0 hover:bg-transparent">
@@ -342,8 +467,8 @@ export default function BuildingsMeters() {
                                             className="py-6 text-center text-muted-foreground"
                                         >
                                             {isFacilities
-                                                ? 'No buildings assigned to your account.'
-                                                : 'No buildings registered yet.'}
+                                                ? 'No matching assigned buildings.'
+                                                : 'No matching buildings.'}
                                         </TableCell>
                                     </TableRow>
                                 )}
@@ -443,16 +568,6 @@ export default function BuildingsMeters() {
                                                     <Button
                                                         variant="outline"
                                                         size="sm"
-                                                        onClick={() =>
-                                                            openMeter(building)
-                                                        }
-                                                        aria-label={`Register meter for ${building.name}`}
-                                                    >
-                                                        Register meter
-                                                    </Button>
-                                                    <Button
-                                                        variant="outline"
-                                                        size="sm"
                                                         className="text-destructive"
                                                         onClick={() =>
                                                             confirmRemoval(
@@ -472,6 +587,47 @@ export default function BuildingsMeters() {
                                 ))}
                             </TableBody>
                         </Table>
+                        <nav
+                            aria-label="Building registry pagination"
+                            className="mt-5 flex flex-wrap items-center justify-between gap-3"
+                        >
+                            <p className="text-sm text-muted-foreground">
+                                Showing {pagination.from ?? 0}–
+                                {pagination.to ?? 0} of {pagination.total}{' '}
+                                buildings · Page {pagination.currentPage} of{' '}
+                                {pagination.lastPage}
+                            </p>
+                            <div className="flex gap-2">
+                                {pagination.prevPageUrl ? (
+                                    <Button asChild variant="outline">
+                                        <Link
+                                            href={pagination.prevPageUrl}
+                                            preserveScroll
+                                        >
+                                            Previous
+                                        </Link>
+                                    </Button>
+                                ) : (
+                                    <Button variant="outline" disabled>
+                                        Previous
+                                    </Button>
+                                )}
+                                {pagination.nextPageUrl ? (
+                                    <Button asChild variant="outline">
+                                        <Link
+                                            href={pagination.nextPageUrl}
+                                            preserveScroll
+                                        >
+                                            Next
+                                        </Link>
+                                    </Button>
+                                ) : (
+                                    <Button variant="outline" disabled>
+                                        Next
+                                    </Button>
+                                )}
+                            </div>
+                        </nav>
                     </CardContent>
                 </Card>
 
@@ -495,170 +651,434 @@ export default function BuildingsMeters() {
                 </footer>
             </div>
 
+            <Dialog open={aboutOpen} onOpenChange={setAboutOpen}>
+                <DialogContent className="max-h-[90dvh] overflow-y-auto">
+                    <DialogHeader>
+                        <DialogTitle>About Buildings &amp; Meters</DialogTitle>
+                        <DialogDescription>
+                            Manage City Hall building details and their linked
+                            electricity meters in one registry.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <ul className="list-disc space-y-3 pl-5 text-sm text-foreground">
+                        <li>
+                            View building details, meter status and verified
+                            billing coverage.
+                        </li>
+                        <li>
+                            Search and filter the registry. Summary cards count
+                            the buildings and meters you can access.
+                        </li>
+                        <li>
+                            Admins manage buildings and meters. Facilities
+                            personnel can view only their assigned buildings.
+                        </li>
+                    </ul>
+                    <p className="text-xs text-muted-foreground">
+                        Meralco account references are masked in the registry.
+                    </p>
+                    <DialogFooter>
+                        <Button
+                            variant="outline"
+                            onClick={() => setAboutOpen(false)}
+                        >
+                            Close
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
             <Dialog
                 open={buildingDialogOpen}
-                onOpenChange={setBuildingDialogOpen}
+                onOpenChange={(open) => {
+                    if (buildingForm.processing) return;
+                    setBuildingDialogOpen(open);
+                    if (!open) {
+                        buildingForm.reset();
+                        buildingForm.clearErrors();
+                    }
+                }}
             >
-                <DialogContent className="sm:max-w-md">
-                    <DialogHeader>
+                <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+                    <DialogHeader className="shrink-0 px-6 pt-6 pr-12 pb-4">
                         <DialogTitle>
                             {editingBuildingId
                                 ? 'Edit building'
                                 : 'Add building'}
                         </DialogTitle>
                         <DialogDescription>
-                            Register a City Hall building. The code is used by
-                            the CSV template (P4), e.g. HIGHRISE.
+                            {editingBuildingId
+                                ? 'Update building details and optionally add a meter in one save.'
+                                : 'Set up a building and its first meter in one place.'}
                         </DialogDescription>
                     </DialogHeader>
                     <form
                         id="building-form"
-                        className="flex flex-col gap-3"
+                        className="min-h-0 space-y-6 overflow-y-auto px-6 pb-6"
                         onSubmit={(event) => {
                             event.preventDefault();
                             registerBuilding();
                         }}
                     >
-                        <div className="flex flex-col gap-1.5">
-                            <Label htmlFor="building-name">Name</Label>
-                            <Input
-                                id="building-name"
-                                aria-invalid={!!buildingForm.errors.name}
-                                aria-describedby={
-                                    buildingForm.errors.name
-                                        ? 'building-name-error'
-                                        : undefined
-                                }
-                                value={buildingForm.data.name}
-                                onChange={(event) =>
-                                    buildingForm.setData(
-                                        'name',
-                                        event.target.value,
-                                    )
-                                }
-                            />
+                        <fieldset
+                            disabled={buildingForm.processing}
+                            className="space-y-4"
+                        >
+                            <legend className="mb-3 text-sm font-semibold text-primary">
+                                Building details
+                            </legend>
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="building-name">
+                                        Building name
+                                    </Label>
+                                    <Input
+                                        id="building-name"
+                                        required
+                                        maxLength={255}
+                                        placeholder="e.g. Highrise Building"
+                                        aria-invalid={
+                                            !!buildingForm.errors.name
+                                        }
+                                        aria-describedby="building-name-error"
+                                        value={buildingForm.data.name}
+                                        onChange={(event) =>
+                                            buildingForm.setData(
+                                                'name',
+                                                event.target.value,
+                                            )
+                                        }
+                                    />
+
+                                    <InputError
+                                        id="building-name-error"
+                                        role="alert"
+                                        message={buildingForm.errors.name}
+                                    />
+                                </div>
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="building-code">
+                                        Building code
+                                    </Label>
+                                    <Input
+                                        id="building-code"
+                                        required
+                                        maxLength={32}
+                                        pattern="[A-Z0-9_]+"
+                                        placeholder="e.g. HIGHRISE"
+                                        aria-invalid={
+                                            !!buildingForm.errors.code
+                                        }
+                                        aria-describedby="building-code-hint building-code-error"
+                                        value={buildingForm.data.code}
+                                        onChange={(event) =>
+                                            buildingForm.setData(
+                                                'code',
+                                                event.target.value.toUpperCase(),
+                                            )
+                                        }
+                                    />
+                                    <p
+                                        id="building-code-hint"
+                                        className="text-xs text-muted-foreground"
+                                    >
+                                        Use this same code in your monthly CSV
+                                        uploads. Uppercase letters, numbers and
+                                        underscores only.
+                                    </p>
+                                    <InputError
+                                        id="building-code-error"
+                                        role="alert"
+                                        message={buildingForm.errors.code}
+                                    />
+                                </div>
+                            </div>
+                            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="building-floor-area-m2">
+                                        Floor area (m²)
+                                    </Label>
+                                    <Input
+                                        id="building-floor-area-m2"
+                                        required
+                                        type="number"
+                                        min="0"
+                                        max="9999999999.99"
+                                        step="0.01"
+                                        placeholder="e.g. 1280"
+                                        aria-invalid={
+                                            !!buildingForm.errors.floor_area_m2
+                                        }
+                                        aria-describedby="building-floor-area-m2-error"
+                                        value={buildingForm.data.floor_area_m2}
+                                        onChange={(event) =>
+                                            buildingForm.setData(
+                                                'floor_area_m2',
+                                                event.target.value,
+                                            )
+                                        }
+                                    />
+
+                                    <InputError
+                                        id="building-floor-area-m2-error"
+                                        role="alert"
+                                        message={
+                                            buildingForm.errors.floor_area_m2
+                                        }
+                                    />
+                                </div>
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="building-operating-hours">
+                                        Operating hours (optional)
+                                    </Label>
+                                    <Input
+                                        id="building-operating-hours"
+                                        maxLength={255}
+                                        placeholder="e.g. Mon–Fri, 8 AM–5 PM"
+                                        aria-invalid={
+                                            !!buildingForm.errors
+                                                .operating_hours
+                                        }
+                                        aria-describedby="building-operating-hours-error"
+                                        value={
+                                            buildingForm.data.operating_hours
+                                        }
+                                        onChange={(event) =>
+                                            buildingForm.setData(
+                                                'operating_hours',
+                                                event.target.value,
+                                            )
+                                        }
+                                    />
+
+                                    <InputError
+                                        id="building-operating-hours-error"
+                                        role="alert"
+                                        message={
+                                            buildingForm.errors.operating_hours
+                                        }
+                                    />
+                                </div>
+                                <div className="space-y-1.5 sm:col-span-2">
+                                    <Label htmlFor="building-notes">
+                                        Notes (optional)
+                                    </Label>
+                                    <Input
+                                        id="building-notes"
+                                        maxLength={10000}
+                                        placeholder="Additional building information"
+                                        aria-invalid={
+                                            !!buildingForm.errors.notes
+                                        }
+                                        aria-describedby="building-notes-error"
+                                        value={buildingForm.data.notes}
+                                        onChange={(event) =>
+                                            buildingForm.setData(
+                                                'notes',
+                                                event.target.value,
+                                            )
+                                        }
+                                    />
+
+                                    <InputError
+                                        id="building-notes-error"
+                                        role="alert"
+                                        message={buildingForm.errors.notes}
+                                    />
+                                </div>
+                            </div>
+                        </fieldset>
+                        <fieldset
+                            disabled={buildingForm.processing}
+                            className="space-y-4 border-t pt-5"
+                        >
+                            <legend className="sr-only">Meter details</legend>
+                            <div className="flex items-start gap-3">
+                                <Checkbox
+                                    id="register-first-meter"
+                                    checked={buildingForm.data.register_meter}
+                                    onCheckedChange={(checked) => {
+                                        buildingForm.setData(
+                                            'register_meter',
+                                            checked === true,
+                                        );
+                                        buildingForm.clearErrors(
+                                            'meralco_account_ref',
+                                            'tariff_class',
+                                            'meter_status',
+                                        );
+                                    }}
+                                />
+                                <div className="space-y-1">
+                                    <Label
+                                        htmlFor="register-first-meter"
+                                        className="text-sm font-semibold text-primary"
+                                    >
+                                        {editingBuildingId
+                                            ? 'Add a meter'
+                                            : 'Add the first meter'}
+                                    </Label>
+                                    <p className="text-xs text-muted-foreground">
+                                        Link a Meralco account to this building.
+                                        You can add another meter later by
+                                        editing the building.
+                                    </p>
+                                </div>
+                            </div>
                             <InputError
-                                id="building-name-error"
                                 role="alert"
-                                message={buildingForm.errors.name}
+                                message={buildingForm.errors.register_meter}
                             />
-                        </div>
-                        <div className="flex flex-col gap-1.5">
-                            <Label htmlFor="building-code">
-                                Code (uppercase, e.g. HIGHRISE)
-                            </Label>
-                            <Input
-                                id="building-code"
-                                aria-invalid={!!buildingForm.errors.code}
-                                aria-describedby={
-                                    buildingForm.errors.code
-                                        ? 'building-code-error'
-                                        : undefined
-                                }
-                                value={buildingForm.data.code}
-                                onChange={(event) =>
-                                    buildingForm.setData(
-                                        'code',
-                                        event.target.value.toUpperCase(),
-                                    )
-                                }
-                            />
-                            <InputError
-                                id="building-code-error"
-                                role="alert"
-                                message={buildingForm.errors.code}
-                            />
-                        </div>
-                        <div className="flex flex-col gap-1.5">
-                            <Label htmlFor="building-floor-area">
-                                Floor area (m², optional)
-                            </Label>
-                            <Input
-                                id="building-floor-area"
-                                aria-invalid={
-                                    !!buildingForm.errors.floor_area_m2
-                                }
-                                aria-describedby={
-                                    buildingForm.errors.floor_area_m2
-                                        ? 'building-floor-area-error'
-                                        : undefined
-                                }
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={buildingForm.data.floor_area_m2}
-                                onChange={(event) =>
-                                    buildingForm.setData(
-                                        'floor_area_m2',
-                                        event.target.value,
-                                    )
-                                }
-                            />
-                            <InputError
-                                id="building-floor-area-error"
-                                role="alert"
-                                message={buildingForm.errors.floor_area_m2}
-                            />
-                        </div>
-                        <div className="flex flex-col gap-1.5">
-                            <Label htmlFor="building-operating-hours">
-                                Operating hours (optional)
-                            </Label>
-                            <Input
-                                id="building-operating-hours"
-                                aria-invalid={
-                                    !!buildingForm.errors.operating_hours
-                                }
-                                aria-describedby={
-                                    buildingForm.errors.operating_hours
-                                        ? 'building-operating-hours-error'
-                                        : undefined
-                                }
-                                value={buildingForm.data.operating_hours}
-                                onChange={(event) =>
-                                    buildingForm.setData(
-                                        'operating_hours',
-                                        event.target.value,
-                                    )
-                                }
-                            />
-                            <InputError
-                                id="building-operating-hours-error"
-                                role="alert"
-                                message={buildingForm.errors.operating_hours}
-                            />
-                        </div>
-                        <div className="flex flex-col gap-1.5">
-                            <Label htmlFor="building-notes">
-                                Notes (optional)
-                            </Label>
-                            <Input
-                                id="building-notes"
-                                aria-invalid={!!buildingForm.errors.notes}
-                                aria-describedby={
-                                    buildingForm.errors.notes
-                                        ? 'building-notes-error'
-                                        : undefined
-                                }
-                                value={buildingForm.data.notes}
-                                onChange={(event) =>
-                                    buildingForm.setData(
-                                        'notes',
-                                        event.target.value,
-                                    )
-                                }
-                            />
-                            <InputError
-                                id="building-notes-error"
-                                role="alert"
-                                message={buildingForm.errors.notes}
-                            />
-                        </div>
+                            {buildingForm.data.register_meter && (
+                                <div className="space-y-4 rounded-xl border bg-secondary/30 p-4">
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="building-meralco-account-ref">
+                                            Meralco account reference
+                                        </Label>
+                                        <Input
+                                            id="building-meralco-account-ref"
+                                            required
+                                            maxLength={255}
+                                            autoComplete="off"
+                                            aria-invalid={
+                                                !!buildingForm.errors
+                                                    .meralco_account_ref
+                                            }
+                                            aria-describedby="building-meralco-account-ref-hint building-meralco-account-ref-error"
+                                            value={
+                                                buildingForm.data
+                                                    .meralco_account_ref
+                                            }
+                                            onChange={(event) =>
+                                                buildingForm.setData(
+                                                    'meralco_account_ref',
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                        <p
+                                            id="building-meralco-account-ref-hint"
+                                            className="text-xs text-muted-foreground"
+                                        >
+                                            Copy the reference from the billing
+                                            statement. It will appear masked in
+                                            the registry.
+                                        </p>
+                                        <InputError
+                                            id="building-meralco-account-ref-error"
+                                            role="alert"
+                                            message={
+                                                buildingForm.errors
+                                                    .meralco_account_ref
+                                            }
+                                        />
+                                    </div>
+                                    <div className="grid gap-4 sm:grid-cols-2">
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="building-tariff-class">
+                                                Tariff class (optional)
+                                            </Label>
+                                            <Input
+                                                id="building-tariff-class"
+                                                maxLength={255}
+                                                aria-invalid={
+                                                    !!buildingForm.errors
+                                                        .tariff_class
+                                                }
+                                                aria-describedby="building-tariff-class-hint building-tariff-class-error"
+                                                value={
+                                                    buildingForm.data
+                                                        .tariff_class
+                                                }
+                                                onChange={(event) =>
+                                                    buildingForm.setData(
+                                                        'tariff_class',
+                                                        event.target.value,
+                                                    )
+                                                }
+                                            />
+                                            <p
+                                                id="building-tariff-class-hint"
+                                                className="text-xs text-muted-foreground"
+                                            >
+                                                Use the class on the bill, if
+                                                available.
+                                            </p>
+                                            <InputError
+                                                id="building-tariff-class-error"
+                                                role="alert"
+                                                message={
+                                                    buildingForm.errors
+                                                        .tariff_class
+                                                }
+                                            />
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="building-meter-status">
+                                                Meter status
+                                            </Label>
+                                            <Select
+                                                value={
+                                                    buildingForm.data
+                                                        .meter_status
+                                                }
+                                                onValueChange={(value) =>
+                                                    buildingForm.setData(
+                                                        'meter_status',
+                                                        value,
+                                                    )
+                                                }
+                                            >
+                                                <SelectTrigger
+                                                    id="building-meter-status"
+                                                    className="w-full"
+                                                    aria-invalid={
+                                                        !!buildingForm.errors
+                                                            .meter_status
+                                                    }
+                                                    aria-describedby="building-meter-status-hint building-meter-status-error"
+                                                >
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="active">
+                                                        Active
+                                                    </SelectItem>
+                                                    <SelectItem value="inactive">
+                                                        Inactive
+                                                    </SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                            <p
+                                                id="building-meter-status-hint"
+                                                className="text-xs text-muted-foreground"
+                                            >
+                                                Use Active for a meter currently
+                                                in service.
+                                            </p>
+                                            <InputError
+                                                id="building-meter-status-error"
+                                                role="alert"
+                                                message={
+                                                    buildingForm.errors
+                                                        .meter_status
+                                                }
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                        </fieldset>
                     </form>
-                    <DialogFooter>
+                    <DialogFooter className="shrink-0 border-t bg-card px-6 py-4">
                         <Button
                             variant="outline"
-                            onClick={() => setBuildingDialogOpen(false)}
+                            disabled={buildingForm.processing}
+                            onClick={() => {
+                                setBuildingDialogOpen(false);
+                                buildingForm.reset();
+                                buildingForm.clearErrors();
+                            }}
                         >
                             Cancel
                         </Button>
@@ -670,18 +1090,27 @@ export default function BuildingsMeters() {
                             {buildingForm.processing
                                 ? 'Saving…'
                                 : editingBuildingId
-                                  ? 'Save building'
-                                  : 'Add building'}
+                                  ? buildingForm.data.register_meter
+                                      ? 'Save changes & add meter'
+                                      : 'Save changes'
+                                  : buildingForm.data.register_meter
+                                    ? 'Save building & meter'
+                                    : 'Save building'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
 
-            <Dialog open={meterDialogOpen} onOpenChange={setMeterDialogOpen}>
-                <DialogContent className="sm:max-w-md">
+            <Dialog
+                open={meterDialogOpen}
+                onOpenChange={(open) => {
+                    if (!meterForm.processing) setMeterDialogOpen(open);
+                }}
+            >
+                <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle>
-                            {editingMeterId ? 'Edit meter' : 'Register meter'}
+                            {editingMeterId ? 'Edit meter' : 'Add meter'}
                         </DialogTitle>
                         <DialogDescription>
                             Attach a Meralco account to a building. Account
@@ -699,37 +1128,17 @@ export default function BuildingsMeters() {
                     >
                         <div className="flex flex-col gap-1.5">
                             <Label htmlFor="meter-building">Building</Label>
-                            <Select
-                                disabled={editingMeterId !== null}
-                                value={meterForm.data.building_id || undefined}
-                                onValueChange={(value) =>
-                                    meterForm.setData('building_id', value)
+                            <Input
+                                id="meter-building"
+                                readOnly
+                                value={
+                                    buildings.find(
+                                        (building) =>
+                                            String(building.id) ===
+                                            meterForm.data.building_id,
+                                    )?.name ?? ''
                                 }
-                            >
-                                <SelectTrigger
-                                    id="meter-building"
-                                    aria-invalid={
-                                        !!meterForm.errors.building_id
-                                    }
-                                    aria-describedby={
-                                        meterForm.errors.building_id
-                                            ? 'meter-building-error'
-                                            : undefined
-                                    }
-                                >
-                                    <SelectValue placeholder="Select a building" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {buildings.map((building) => (
-                                        <SelectItem
-                                            key={building.id}
-                                            value={String(building.id)}
-                                        >
-                                            {building.name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                            />
                             <InputError
                                 id="meter-building-error"
                                 role="alert"
@@ -848,7 +1257,7 @@ export default function BuildingsMeters() {
                                 ? 'Saving…'
                                 : editingMeterId
                                   ? 'Save meter'
-                                  : 'Register meter'}
+                                  : 'Save meter'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -893,33 +1302,5 @@ export default function BuildingsMeters() {
                 </DialogContent>
             </Dialog>
         </>
-    );
-}
-
-function MetricCard({
-    title,
-    value,
-    caption,
-}: {
-    title: string;
-    value: string;
-    caption?: string;
-}) {
-    return (
-        <Card className="rounded-[12px] border-border bg-card shadow-none">
-            <CardContent className="flex flex-col gap-2 px-5 py-4">
-                <span className="text-[12px] font-semibold text-muted-foreground">
-                    {title}
-                </span>
-                <span className="text-[23px] leading-8 font-bold text-[#1c2b40]">
-                    {value}
-                </span>
-                {caption && (
-                    <span className="text-[11px] text-muted-foreground">
-                        {caption}
-                    </span>
-                )}
-            </CardContent>
-        </Card>
     );
 }

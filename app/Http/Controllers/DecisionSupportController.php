@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\UserRole;
 use App\Models\Building;
+use App\Models\Forecast;
 use App\Models\Recommendation;
 use App\Models\RecommendationDecision;
 use App\Models\User;
@@ -39,22 +40,44 @@ class DecisionSupportController extends Controller
         $current = (clone $query)->where('forecast_id', $data['current']['id'] ?? 0)
             ->where('source_fingerprint', $data['eligibility']['datasetFingerprint'] ?? '')
             ->where('evaluation_status', 'evaluated')->where('policy_fingerprint', $contract['fingerprint'])->whereIn('rule_code', $contract['rules']);
-        $recommendations = $query->with(['forecast', 'action.owner', 'decisions' => fn ($query) => $query->latest('id')])->latest('id')->paginate(15)->withQueryString();
-        $recommendations->through(function (Recommendation $item) use ($user, $data, $readiness, $contract) {
+        $request->validate([
+            'month' => ['nullable', 'date_format:Y-m-d'],
+            'history_month' => ['nullable', 'date_format:Y-m-d'],
+            'search' => ['nullable', 'string', 'max:120'],
+        ]);
+        $months = Forecast::query()->where('building_id', $buildingId)->select('target_month')->distinct()->orderByDesc('target_month')->get()
+            ->map(fn (Forecast $run) => $run->target_month->toDateString())->values();
+        $selectedMonth = $request->query('month', $targetMonth ?? $months->first());
+        $historyMonth = $request->query('history_month');
+        abort_unless(($selectedMonth === null || $months->contains($selectedMonth)) && ($historyMonth === null || $months->contains($historyMonth)), 404);
+        $search = trim((string) $request->query('search', ''));
+        $project = function (Recommendation $item) use ($user, $data, $readiness, $contract) {
             $sourceCurrent = ($data['current']['id'] ?? null) === $item->forecast_id && $item->source_fingerprint === $item->forecast->dataset_fingerprint;
             $policyCurrent = $item->evaluation_status === 'evaluated' && $contract['fingerprint'] === $item->policy_fingerprint && in_array($item->rule_code, $contract['rules'], true);
             $reason = $readiness->reason($item, $data['current']['id'] ?? null, $contract);
 
             return ['id' => $item->id, 'version' => $item->version, 'ruleCode' => $item->rule_code, 'title' => $item->title,
-                'subjectKey' => $item->subject_key,
+                'subjectKey' => $item->subject_key, 'subjectSnapshot' => $item->subject_snapshot,
+                'recordedPriority' => $item->priority, 'storedMessage' => $item->message, 'storedEvidence' => $item->evidence,
                 'targetMonth' => $item->forecast->target_month->toDateString(), 'forecastId' => $item->forecast_id,
                 'policyCurrent' => $policyCurrent, 'priority' => $sourceCurrent && $policyCurrent ? $item->priority : null, 'message' => $sourceCurrent ? $item->message : null,
                 'evidence' => $sourceCurrent ? $item->evidence : null, 'sourceCurrent' => $sourceCurrent,
                 'decision' => $item->decision, 'evaluationStatus' => $item->evaluation_status,
                 'canDecide' => $reason === null && $user->can('decide', $item), 'blockedReason' => $reason,
-                'history' => $item->decisions->map(fn (RecommendationDecision $decision) => $decision->only(['id', 'actor_id', 'from_state', 'to_state', 'note', 'recommendation_version', 'created_at'])),
+                'history' => $item->decisions->map(fn (RecommendationDecision $decision) => $decision->only(['id', 'actor_id', 'from_state', 'to_state', 'note', 'recommendation_version', 'created_at', 'source_snapshot'])),
                 'action' => $item->action ? ['id' => $item->action->id, 'ownerName' => $item->action->owner_id === null ? 'Former user' : $item->action->owner->name, 'dueDate' => $item->action->due_date->toDateString(), 'status' => $item->action->status] : null];
-        });
+        };
+        $relations = ['forecast', 'action.owner', 'decisions' => fn ($query) => $query->latest('id')];
+        $currentRecommendations = (clone $current)->whereHas('forecast', fn ($query) => $query->whereDate('target_month', $selectedMonth ?? '1900-01-01'))
+            ->with($relations)->orderBy('rule_code')->orderBy('subject_key')->get()->map($project);
+        $recommendations = $query->when($historyMonth, fn ($query) => $query->whereHas('forecast', fn ($query) => $query->whereDate('target_month', $historyMonth)))
+            ->when($search !== '', fn ($query) => $query->where(function ($query) use ($search) {
+                // Literal substring search: user-entered wildcard characters are not operators.
+                $term = '%'.addcslashes($search, '\\%_').'%';
+                $query->where('title', 'like', $term)->orWhere('rule_code', 'like', $term)
+                    ->orWhere('subject_key', 'like', $term)->orWhere('decision', 'like', $term);
+            }))
+            ->with($relations)->latest('id')->paginate(10)->withQueryString()->through($project);
         $owners = $user->hasRole(UserRole::EnergyManager) && $building ? User::query()
             ->where(fn ($query) => $query->where('role', '!=', UserRole::FacilitiesPersonnel->value)->orWhereHas('buildings', fn ($query) => $query->whereKey($building->id)))
             ->orderBy('name')->get()->filter(fn (User $owner) => $owner->canAccessModule('action_tracker'))->map(fn (User $owner) => $owner->only(['id', 'name', 'role']))->values() : [];
@@ -66,6 +89,9 @@ class DecisionSupportController extends Controller
             'exploratoryHistory' => $information['exploratoryHistory'] ?? null,
             'conservationCatalogue' => $information['conservationCatalogue'] ?? null,
             'historicalRates' => $information['historicalRates'] ?? null,
+            'forecastMonths' => $months, 'selectedForecastMonth' => $selectedMonth,
+            'historyFilters' => ['month' => $historyMonth, 'search' => $search],
+            'currentRecommendations' => $currentRecommendations,
             'policyAvailable' => $available, 'recommendations' => $recommendations, 'owners' => $owners,
             'buildingId' => $building?->id,
             'evaluation' => ['available' => ($activation['state'] ?? null) === 'active' && ($information['comparison']['state'] ?? null) === 'available',

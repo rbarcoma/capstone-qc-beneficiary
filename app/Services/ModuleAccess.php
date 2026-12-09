@@ -98,7 +98,7 @@ class ModuleAccess
             $class === AuditLog::class => 'audit_logs',
             $class === Building::class && $ability === 'manage' => 'buildings_meters',
             $class === MonthlyRecord::class && $ability === 'create' => 'data_management',
-            $class === MonthlyRecord::class && in_array($ability, ['verify', 'correct'], true) => 'verification_queue',
+            $class === MonthlyRecord::class && in_array($ability, ['verify', 'correct', 'reject', 'delete'], true) => 'verification_queue',
             $class === Dataset::class && $ability === 'create' => 'preprocessing',
             $class === Forecast::class && $ability === 'create' => 'forecasting',
             $class === Recommendation::class && $ability === 'decide' => 'decision_support',

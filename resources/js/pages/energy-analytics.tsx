@@ -1,15 +1,32 @@
 import { Head, router, usePage } from '@inertiajs/react';
+import { Activity, Gauge, TrendingUp, Zap } from 'lucide-react';
 import { useState } from 'react';
 import AnalyticsController from '@/actions/App/Http/Controllers/AnalyticsController';
 import {
     EnergyFilters,
     EnergyFooter,
-    EnergyHeader,
-    EnergyMetric,
     EnergyNotice,
     formatEnergy,
 } from '@/components/energy-workspace';
-import { SyntheticDemoPreview } from '@/components/synthetic-demo-preview';
+import {
+    InfoDialog,
+    MetricCard,
+    TablePager,
+    formatMonth,
+} from '@/components/analytics-workspace';
+import {
+    EnergyConsumptionChart,
+    type IssuedEnergyForecast,
+} from '@/components/energy-consumption-chart';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -27,99 +44,132 @@ export default function EnergyAnalytics() {
         buildings,
         selectedBuildingCode,
         analytics: data,
+        forecast,
     } = usePage().props as unknown as {
         buildings: EnergyBuilding[];
         selectedBuildingCode: string | null;
         analytics: AnalyticsData | null;
+        forecast: IssuedEnergyForecast | null;
     };
-    const [demo, setDemo] = useState(false);
+    const [search, setSearch] = useState('');
+    const [year, setYear] = useState('all');
+    const [coverage, setCoverage] = useState('all');
+    const [applied, setApplied] = useState({
+        search: '',
+        year: 'all',
+        coverage: 'all',
+    });
+    const [page, setPage] = useState(1);
     const rows = data?.rows ?? [];
     const total =
         rows.length > 0 ? rows.reduce((sum, row) => sum + row.kwh, 0) : null;
     const demands = rows
         .map((row) => row.billedDemandKw)
         .filter((value): value is number => value !== null);
-    const chart = rows.slice(-24);
-    const maximum = Math.max(1, ...chart.map((row) => row.kwh));
+    const years = [...new Set(rows.map((row) => row.month.slice(0, 4)))]
+        .sort()
+        .reverse();
+    const filtered = [...rows]
+        .reverse()
+        .filter(
+            (row) =>
+                `${formatMonth(row.month)} ${formatMonth(row.month)}`
+                    .toLowerCase()
+                    .includes(applied.search) &&
+                (applied.year === 'all' ||
+                    row.month.startsWith(applied.year)) &&
+                (applied.coverage === 'all' ||
+                    row.weatherComplete === (applied.coverage === 'complete')),
+        );
+    const currentPage = Math.min(
+        page,
+        Math.max(1, Math.ceil(filtered.length / 10)),
+    );
+    const pageRows = filtered.slice((currentPage - 1) * 10, currentPage * 10);
+    const reset = () => {
+        setSearch('');
+        setYear('all');
+        setCoverage('all');
+        setApplied({ search: '', year: 'all', coverage: 'all' });
+        setPage(1);
+    };
     return (
         <>
             <Head title="Energy Analytics" />
-            <div className="flex flex-1 flex-col gap-6 px-7 pt-6 pb-10">
-                <EnergyHeader
-                    title="Energy Analytics"
-                    description="Building-level trends, change indicators and verified consumption evidence."
-                    actions={
-                        <>
-                            <Button
-                                variant="outline"
-                                onClick={() => setDemo(true)}
-                                disabled={demo}
-                            >
-                                Load synthetic demo
-                            </Button>
-                            {demo && (
-                                <Button
-                                    variant="outline"
-                                    onClick={() => setDemo(false)}
-                                >
-                                    Reset demo
-                                </Button>
-                            )}
-                        </>
-                    }
-                />
+            <div className="flex min-w-0 flex-1 flex-col gap-6 px-4 pt-6 pb-10 sm:px-7">
+                <header>
+                    <p className="text-[11px] font-bold tracking-[0.06em] text-primary uppercase">
+                        QC Energy Intelligence • Workspace
+                    </p>
+                    <div className="mt-1.5 flex items-center gap-2">
+                        <h1 className="text-[29px] leading-9 font-semibold">
+                            Energy Analytics
+                        </h1>
+                        <InfoDialog
+                            label="About this module"
+                            title="About Energy Analytics"
+                            description="Explore current verified building consumption, monthly changes, billed demand and available issued next-month forecasts. Select a building to review its source evidence and coverage."
+                        />
+                    </div>
+                </header>
                 <EnergyFilters
                     buildings={buildings}
                     selected={selectedBuildingCode}
-                    latest={data?.summary?.month ?? null}
+                    latest={
+                        data?.summary?.month
+                            ? formatMonth(data.summary.month)
+                            : null
+                    }
                     onChange={(building) =>
                         router.get(AnalyticsController.index.url(), {
                             building,
                         })
                     }
                 />
-                {demo && (
-                    <SyntheticDemoPreview onReset={() => setDemo(false)} />
-                )}
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    <EnergyMetric
-                        title="Verified energy"
+                    <MetricCard
+                        title="Total Energy Consumption"
                         value={
                             total === null
                                 ? 'Unavailable'
                                 : `${formatEnergy(total)} kWh`
                         }
-                        caption={
+                        description={
                             data?.dataset
-                                ? `Dataset v${data.dataset.version} · ${rows.length} complete periods`
-                                : 'Current processed dataset required'
+                                ? `Dataset v${data.dataset.version} · ${rows.length} complete verified periods`
+                                : 'Current processed dataset required.'
                         }
+                        icon={Zap}
                     />
-                    <EnergyMetric
-                        title="Average monthly"
+                    <MetricCard
+                        title="Average Monthly Consumption"
                         value={
                             total === null
-                                ? '—'
+                                ? 'Unavailable'
                                 : `${formatEnergy(total / rows.length)} kWh`
                         }
+                        description="Mean consumption across complete verified periods."
+                        icon={Activity}
                     />
-                    <EnergyMetric
-                        title="MoM change"
+                    <MetricCard
+                        title="Month-over-Month Change"
                         value={
                             data?.summary?.momPercent == null
-                                ? '—'
-                                : `${formatEnergy(data.summary.momPercent)}%`
-                        }
-                        caption="Latest vs exact previous calendar month"
-                    />
-                    <EnergyMetric
-                        title="Peak billed demand"
-                        value={
-                            demands.length === 0
                                 ? 'Unavailable'
-                                : `${formatEnergy(Math.max(...demands))} kW`
+                                : `${data.summary.momPercent > 0 ? '+' : ''}${formatEnergy(data.summary.momPercent)}%`
                         }
-                        caption="Single-meter billed demand only"
+                        description="Latest versus exact previous calendar month."
+                        icon={TrendingUp}
+                    />
+                    <MetricCard
+                        title="Peak Billed Demand"
+                        value={
+                            demands.length
+                                ? `${formatEnergy(Math.max(...demands))} kW`
+                                : 'Unavailable'
+                        }
+                        description="Highest supplied single-meter billed demand."
+                        icon={Gauge}
                     />
                 </div>
                 {rows.length === 0 && (
@@ -136,107 +186,169 @@ export default function EnergyAnalytics() {
                         building. Superseded data is not shown.
                     </EnergyNotice>
                 )}
-                <div className="grid gap-4 lg:grid-cols-[minmax(0,1.84fr)_minmax(0,1fr)]">
-                    <Card className="min-w-0 rounded-[13px] shadow-none">
-                        <CardHeader>
-                            <CardTitle className="text-[17px]">
-                                Actual monthly electricity use
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                            <p className="mb-4 text-xs text-muted-foreground">
-                                Only complete verified building periods are
-                                actual values. Latest 24 available periods; gaps
-                                are not filled.
-                            </p>
-                            {chart.length === 0 ? (
-                                <div className="flex h-28 items-center justify-center rounded-[15px] border text-sm">
-                                    No verified values to chart
-                                </div>
-                            ) : (
-                                <div
-                                    className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-ring"
-                                    role="region"
-                                    aria-label="Monthly energy chart"
-                                    tabIndex={0}
-                                >
-                                    <div
-                                        role="img"
-                                        aria-label={`Verified monthly kWh: ${chart.map((row) => `${row.month.slice(0, 7)}: ${formatEnergy(row.kwh)}`).join('; ')}`}
-                                        className="flex min-w-max items-end gap-3 border-b pt-4"
-                                    >
-                                        {chart.map((row) => (
-                                            <div
-                                                key={row.month}
-                                                className="flex w-14 shrink-0 flex-col items-center gap-2"
-                                            >
-                                                <span className="text-[10px]">
-                                                    {formatEnergy(row.kwh)}
-                                                </span>
-                                                <div
-                                                    className="w-9 rounded-t bg-primary"
-                                                    style={{
-                                                        height: `${(row.kwh / maximum) * 160}px`,
-                                                    }}
-                                                />
-                                                <span className="pb-2 text-[10px] text-muted-foreground">
-                                                    {row.month.slice(0, 7)}
-                                                </span>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-                        </CardContent>
-                    </Card>
-                    <Card className="rounded-[13px] shadow-none">
-                        <CardHeader>
-                            <CardTitle className="text-[17px]">
-                                Insight details
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                            <ul className="space-y-5 text-[12.5px]">
-                                <li>
-                                    Year-over-year:{' '}
-                                    {data?.summary?.yoyPercent == null
-                                        ? 'Unavailable without a comparable prior-year period'
-                                        : `${formatEnergy(data.summary.yoyPercent)}%`}
-                                </li>
-                                <li>
-                                    Latest kWh/m²:{' '}
-                                    {formatEnergy(data?.summary?.kwhPerM2)}{' '}
-                                    (requires known positive floor area)
-                                </li>
-                                <li>
-                                    Latest load factor:{' '}
-                                    {formatEnergy(data?.summary?.loadFactor, 6)}{' '}
-                                    (single meter, calendar-month basis)
-                                </li>
-                                {data?.canViewCost && (
-                                    <li>
-                                        Latest actual bill cost:{' '}
-                                        {data.summary?.costPhp == null
-                                            ? 'Not supplied for all meters'
-                                            : `PHP ${formatEnergy(data.summary.costPhp, 2)}`}
-                                    </li>
-                                )}
-                                <li>
-                                    Complete weather:{' '}
-                                    {data?.dataset?.weather_complete_count ?? 0}
-                                    /{rows.length} periods
-                                </li>
-                            </ul>
-                        </CardContent>
-                    </Card>
-                </div>
                 <Card className="min-w-0 rounded-[13px] shadow-none">
                     <CardHeader>
-                        <CardTitle className="text-[17px]">
-                            Verified monthly evidence
-                        </CardTitle>
+                        <div className="flex items-center gap-2">
+                            <CardTitle className="text-[17px]">
+                                Electricity Consumption &amp; Next-Month
+                                Forecast
+                            </CardTitle>
+                            <InfoDialog
+                                label="Chart and insight details"
+                                title="Consumption chart and Insight Details"
+                                description="Only complete verified building periods are actual values. Choose the last 6, 12 or 24 calendar months. Missing periods remain gaps."
+                            >
+                                <p>
+                                    Last 6/12/24 Months selects a calendar
+                                    window ending at the latest verified period.
+                                    A valid issued next-month Linear Regression
+                                    forecast appears as one dashed segment after
+                                    the historical actuals.
+                                </p>
+                                <ul className="space-y-5 text-[12.5px]">
+                                    <li>
+                                        Year-over-year:{' '}
+                                        {data?.summary?.yoyPercent == null
+                                            ? 'Unavailable without a comparable prior-year period'
+                                            : `${formatEnergy(data.summary.yoyPercent)}%`}
+                                    </li>
+                                    <li>
+                                        Latest kWh/m²:{' '}
+                                        {formatEnergy(data?.summary?.kwhPerM2)}{' '}
+                                        (requires known positive floor area)
+                                    </li>
+                                    <li>
+                                        Latest load factor:{' '}
+                                        {formatEnergy(
+                                            data?.summary?.loadFactor,
+                                            6,
+                                        )}{' '}
+                                        (single meter, calendar-month basis)
+                                    </li>
+                                    {data?.canViewCost && (
+                                        <li>
+                                            Latest actual bill cost:{' '}
+                                            {data.summary?.costPhp == null
+                                                ? 'Not supplied for all meters'
+                                                : `PHP ${formatEnergy(data.summary.costPhp, 2)}`}
+                                        </li>
+                                    )}
+                                    <li>
+                                        Complete weather:{' '}
+                                        {data?.dataset
+                                            ? `${data.dataset.weather_complete_count}/${rows.length} periods`
+                                            : 'Unavailable'}
+                                    </li>
+                                </ul>
+                            </InfoDialog>
+                        </div>
                     </CardHeader>
                     <CardContent>
+                        <EnergyConsumptionChart
+                            rows={rows}
+                            forecast={forecast}
+                        />
+                    </CardContent>
+                </Card>
+                <Card className="min-w-0 rounded-[13px] shadow-none">
+                    <CardHeader>
+                        <div className="flex items-center gap-2">
+                            <CardTitle className="text-[17px]">
+                                Verified Monthly Evidence
+                            </CardTitle>
+                            <InfoDialog
+                                label="About verified monthly evidence"
+                                title="Verified actuals and predicted history are different"
+                                description="This view shows verified actuals. Historical backtests belong to model evaluation and must remain distinct from the single next-month operational forecast. Missing costs, floor areas, weather and comparable periods remain unavailable rather than zero."
+                            />
+                        </div>
+                    </CardHeader>
+                    <CardContent>
+                        <form
+                            className="mb-6 flex flex-wrap items-end gap-3"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                setApplied({
+                                    search: search.trim().toLowerCase(),
+                                    year,
+                                    coverage,
+                                });
+                                setPage(1);
+                            }}
+                        >
+                            <div className="min-w-0 flex-[2_1_240px] space-y-1">
+                                <Label htmlFor="energy-search">
+                                    Search period
+                                </Label>
+                                <Input
+                                    id="energy-search"
+                                    value={search}
+                                    maxLength={64}
+                                    placeholder="e.g. October 2026"
+                                    onChange={(event) =>
+                                        setSearch(event.target.value)
+                                    }
+                                />
+                            </div>
+                            <div className="min-w-0 flex-[1_1_140px] space-y-1">
+                                <Label htmlFor="energy-year">Year</Label>
+                                <Select value={year} onValueChange={setYear}>
+                                    <SelectTrigger
+                                        id="energy-year"
+                                        className="w-full"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            All years
+                                        </SelectItem>
+                                        {years.map((item) => (
+                                            <SelectItem key={item} value={item}>
+                                                {item}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="min-w-0 flex-[1_1_180px] space-y-1">
+                                <Label htmlFor="energy-weather">
+                                    Weather coverage
+                                </Label>
+                                <Select
+                                    value={coverage}
+                                    onValueChange={setCoverage}
+                                >
+                                    <SelectTrigger
+                                        id="energy-weather"
+                                        className="w-full"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            All coverage
+                                        </SelectItem>
+                                        <SelectItem value="complete">
+                                            Complete
+                                        </SelectItem>
+                                        <SelectItem value="incomplete">
+                                            Incomplete
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="flex gap-2">
+                                <Button type="submit">Apply</Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={reset}
+                                >
+                                    Reset
+                                </Button>
+                            </div>
+                        </form>
                         <Table aria-label="Verified monthly energy evidence">
                             <TableHeader>
                                 <TableRow>
@@ -262,22 +374,22 @@ export default function EnergyAnalytics() {
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {rows.length === 0 ? (
+                                {pageRows.length === 0 ? (
                                     <TableRow>
                                         <TableCell
                                             colSpan={data?.canViewCost ? 8 : 7}
                                             className="py-5 text-xs text-muted-foreground"
                                         >
-                                            No records available. Upload, verify
-                                            and process data to populate this
-                                            view.
+                                            {rows.length
+                                                ? 'No verified periods match these filters. Adjust or reset the filters.'
+                                                : 'No current verified dataset is available. Upload, verify and process the required meter records.'}
                                         </TableCell>
                                     </TableRow>
                                 ) : (
-                                    [...rows].reverse().map((row) => (
+                                    pageRows.map((row) => (
                                         <TableRow key={row.month}>
                                             <TableCell className="text-xs">
-                                                {row.month.slice(0, 7)}
+                                                {formatMonth(row.month)}
                                             </TableCell>
                                             <TableCell className="text-xs">
                                                 {formatEnergy(row.kwh)}
@@ -315,15 +427,15 @@ export default function EnergyAnalytics() {
                                 )}
                             </TableBody>
                         </Table>
+                        <TablePager
+                            label="Verified evidence pagination"
+                            noun="periods"
+                            total={filtered.length}
+                            page={currentPage}
+                            onPageChange={setPage}
+                        />
                     </CardContent>
                 </Card>
-                <EnergyNotice title="Verified actuals and predicted history are different">
-                    This view shows verified actuals. Historical backtests
-                    belong to model evaluation and must remain distinct from the
-                    single next-month operational forecast. Missing costs, floor
-                    areas, weather and comparable periods remain unavailable
-                    rather than zero.
-                </EnergyNotice>
                 <EnergyFooter />
             </div>
         </>

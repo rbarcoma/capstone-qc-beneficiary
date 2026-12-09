@@ -303,4 +303,29 @@ class UserManagementTest extends TestCase
             $this->assertDatabaseMissing('audit_logs', ['event' => 'report.downloaded']);
         }
     }
+
+    public function test_account_status_counts_partition_all_users_and_refresh_after_account_changes(): void
+    {
+        $this->admin();
+        $active = User::factory()->create();
+        User::factory()->create(['must_change_password' => true, 'temporary_password_expires_at' => now()->addMinutes(30)]);
+        User::factory()->create(['must_change_password' => true, 'temporary_password_expires_at' => now()->subMinute()]);
+        User::factory()->create(['is_active' => false, 'must_change_password' => true]);
+        $assertCounts = function (int $total, int $activeCount, int $setup, int $deactivated): void {
+            $this->get('/users-access?search=nonexistent-account')->assertInertia(fn ($page) => $page
+                ->has('users.data', 0)->where('counts.total', $total)->where('counts.active', $activeCount)
+                ->where('counts.setupRequired', $setup)->where('counts.deactivated', $deactivated));
+        };
+        $assertCounts(5, 2, 2, 1);
+        $this->postJson('/users', $this->payload())->assertCreated();
+        $assertCounts(6, 2, 3, 1);
+        $this->patchJson('/users/'.$active->id.'/status', ['is_active' => false, 'version' => 1, 'reason' => 'Synthetic status count check'])->assertOk();
+        $assertCounts(6, 1, 3, 2);
+        $this->patchJson('/users/'.$active->id.'/status', ['is_active' => true, 'version' => 2, 'reason' => 'Synthetic reactivation count check'])->assertOk();
+        $assertCounts(6, 2, 3, 1);
+        $this->postJson('/users/'.$active->id.'/temporary-password', ['version' => 3, 'reason' => 'Synthetic setup count check'])->assertOk();
+        $assertCounts(6, 1, 4, 1);
+        app(UserManagement::class)->changePassword($active->fresh(), 'Synthetic-Replaced-Password-2026!');
+        $assertCounts(6, 2, 3, 1);
+    }
 }

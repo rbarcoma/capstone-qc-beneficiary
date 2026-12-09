@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\BuildingDataset;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
@@ -35,7 +36,14 @@ class BuildingsController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        $buildings = Building::query()
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'meter_status' => ['nullable', Rule::in(['all', 'active', 'inactive', 'unregistered'])],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $search = trim($filters['search'] ?? '');
+        $meterStatus = $filters['meter_status'] ?? 'all';
+        $query = Building::query()
             ->with('meters')
             ->when(
                 $user->role->isBuildingRestricted(),
@@ -44,11 +52,25 @@ class BuildingsController extends Controller
                     $user->allowedBuildingIds() ?? [],
                 ),
             )
-            ->orderBy('name')
-            ->get();
+            ->orderBy('name')->orderBy('id');
+        $buildings = (clone $query)->get();
+        $selectedBuildingCode = $request->query('building');
+        abort_unless($selectedBuildingCode === null || (is_string($selectedBuildingCode)
+            && $buildings->contains('code', $selectedBuildingCode)), 404);
+        $query->when($selectedBuildingCode !== null, fn ($q) => $q->where('code', $selectedBuildingCode));
+        if ($search !== '') {
+            // Search names/codes only: never query confidential account references.
+            $query->where(fn ($q) => $q->whereRaw('LOCATE(?, name) > 0', [$search])->orWhereRaw('LOCATE(?, code) > 0', [$search]));
+        }
+        if ($meterStatus === 'unregistered') {
+            $query->doesntHave('meters');
+        } elseif (in_array($meterStatus, ['active', 'inactive'], true)) {
+            $query->whereHas('meters', fn ($q) => $q->where('status', $meterStatus));
+        }
+        $page = $query->paginate(10)->withQueryString();
 
         $inspections = $buildings->mapWithKeys(fn (Building $building) => [$building->id => $pipeline->inspect($building)]);
-        $rows = $buildings->map(fn (Building $building) => [
+        $rows = $page->getCollection()->map(fn (Building $building) => [
             'id' => $building->id,
             'name' => $building->name,
             'code' => $building->code,
@@ -66,12 +88,22 @@ class BuildingsController extends Controller
             'verifiedMonths' => $inspections[$building->id]['verified_periods'],
         ]);
 
-        $selectedBuildingCode = $request->query('building');
-        abort_unless($selectedBuildingCode === null || (is_string($selectedBuildingCode)
-            && $buildings->contains('code', $selectedBuildingCode)), 404);
+        $meters = $buildings->flatMap(fn (Building $building) => $building->meters);
 
         return Inertia::render('buildings-meters', [
             'buildings' => $rows,
+            'counts' => [
+                'totalBuildings' => $buildings->count(), 'totalMeters' => $meters->count(),
+                'activeMeters' => $meters->where('status', 'active')->count(),
+                'inactiveMeters' => $meters->where('status', 'inactive')->count(),
+            ],
+            'buildingOptions' => $buildings->map(fn (Building $building) => $building->only(['id', 'name', 'code'])),
+            'filters' => ['search' => $search, 'meterStatus' => $meterStatus],
+            'pagination' => [
+                'total' => $page->total(), 'from' => $page->firstItem(), 'to' => $page->lastItem(),
+                'currentPage' => $page->currentPage(), 'lastPage' => $page->lastPage(),
+                'prevPageUrl' => $page->previousPageUrl(), 'nextPageUrl' => $page->nextPageUrl(),
+            ],
             'selectedBuildingCode' => $selectedBuildingCode,
             'canManage' => Gate::allows('manage', Building::class),
             'latestVerifiedPeriod' => $buildings->filter(fn (Building $building) => $selectedBuildingCode === null || $building->code === $selectedBuildingCode)
@@ -89,7 +121,18 @@ class BuildingsController extends Controller
     {
         Gate::authorize('manage', Building::class);
 
-        Building::create($this->validateBuilding($request));
+        $buildingData = $this->validateBuilding($request);
+        $meterData = $this->validateNewMeter($request);
+
+        DB::transaction(function () use ($request, $buildingData, $meterData) {
+            $building = Building::create($buildingData);
+            if ($request->boolean('register_meter')) {
+                $building->meters()->create([
+                    ...Arr::only($meterData, ['meralco_account_ref', 'tariff_class']),
+                    'status' => $meterData['meter_status'],
+                ]);
+            }
+        });
 
         return back();
     }
@@ -98,7 +141,19 @@ class BuildingsController extends Controller
     {
         Gate::authorize('manage', Building::class);
 
-        $building->update($this->validateBuilding($request, $building));
+        $buildingData = $this->validateBuilding($request, $building);
+        $meterData = $this->validateNewMeter($request);
+        DB::transaction(function () use ($request, $building, $buildingData, $meterData) {
+            $current = Building::lockForUpdate()->findOrFail($building->id);
+            Gate::authorize('manage', Building::class);
+            $current->update($buildingData);
+            if ($request->boolean('register_meter')) {
+                $current->meters()->create([
+                    ...Arr::only($meterData, ['meralco_account_ref', 'tariff_class']),
+                    'status' => $meterData['meter_status'],
+                ]);
+            }
+        });
 
         return to_route('buildings-meters');
     }
@@ -119,6 +174,17 @@ class BuildingsController extends Controller
     }
 
     /** @return array<string, mixed> */
+    private function validateNewMeter(Request $request): array
+    {
+        return $request->validate([
+            'register_meter' => ['sometimes', 'boolean'],
+            'meralco_account_ref' => ['exclude_unless:register_meter,true', 'required', 'string', 'max:255', 'unique:meters,meralco_account_ref'],
+            'tariff_class' => ['exclude_unless:register_meter,true', 'nullable', 'string', 'max:255'],
+            'meter_status' => ['exclude_unless:register_meter,true', 'required', 'string', 'in:active,inactive'],
+        ]);
+    }
+
+    /** @return array<string, mixed> */
     private function validateBuilding(Request $request, ?Building $building = null): array
     {
         return $request->validate([
@@ -130,7 +196,7 @@ class BuildingsController extends Controller
                 'regex:/^[A-Z0-9_]+$/',
                 Rule::unique('buildings', 'code')->ignore($building),
             ],
-            'floor_area_m2' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'],
+            'floor_area_m2' => ['required', 'numeric', 'min:0', 'max:9999999999.99'],
             'operating_hours' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:10000'],
         ]);

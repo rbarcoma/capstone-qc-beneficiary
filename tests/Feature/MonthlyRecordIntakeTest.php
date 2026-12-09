@@ -236,4 +236,82 @@ class MonthlyRecordIntakeTest extends TestCase
         $this->travelTo(Carbon::parse('2026-10-31 16:00:00', 'UTC'));
         $this->upload("building_code,month,kwh\nHIGHRISE,2026-10-01,10")->assertSessionHasNoErrors();
     }
+
+    public function test_billing_table_combines_period_year_status_and_ten_record_pagination(): void
+    {
+        $building = Building::factory()->create(['code' => 'BILLING_PAGE']);
+        $ids = [];
+        for ($i = 0; $i < 19; $i++) {
+            $meter = Meter::factory()->create(['building_id' => $building->id]);
+            $ids[] = MonthlyRecord::create(['meter_id' => $meter->id, 'month' => '2026-10-01', 'kwh' => 100, 'source' => 'manual'])->id;
+        }
+        MonthlyRecord::create(['meter_id' => $meter->id, 'month' => '2025-09-01', 'kwh' => 200, 'source' => 'manual', 'verification_status' => 'verified']);
+        $other = $this->meter('OTHER');
+        MonthlyRecord::create(['meter_id' => $other->id, 'month' => '2026-10-01', 'kwh' => 999, 'source' => 'manual']);
+        $this->actingAs(User::factory()->role('energy_manager')->create());
+        $response = $this->get('/data-management?building=BILLING_PAGE&search=October%202026&year=2026&status=draft');
+        $response->assertInertia(fn ($page) => $page->has('records.data', 10)->where('records.total', 19)
+            ->where('records.per_page', 10)->where('records.from', 1)->where('records.to', 10)
+            ->where('records.current_page', 1)->where('records.last_page', 2)->where('records.prev_page_url', null)
+            ->where('records.data.0.id', $ids[0])->where('records.data.9.id', $ids[9])
+            ->where('filters', ['search' => 'October 2026', 'year' => '2026', 'status' => 'draft'])
+            ->where('years', ['2026', '2025'])->where('latestVerifiedPeriod', '2025-09-01'));
+        $next = $response->inertiaProps('records.next_page_url');
+        foreach (['building=BILLING_PAGE', 'year=2026', 'status=draft', 'search=October', 'page=2'] as $parameter) {
+            $this->assertStringContainsString($parameter, $next);
+        }
+        $second = $this->get($next);
+        $second->assertInertia(fn ($page) => $page->has('records.data', 9)->where('records.total', 19)
+            ->where('records.from', 11)->where('records.to', 19)->where('records.current_page', 2)
+            ->where('records.data.0.id', $ids[10])->where('records.data.8.id', $ids[18])->where('records.next_page_url', null));
+        $this->get($second->inertiaProps('records.prev_page_url'))->assertInertia(fn ($page) => $page->where('records.current_page', 1)->where('records.data.0.id', $ids[0]));
+        foreach (['2026-10', 'Oct%202026', 'october%202026'] as $search) {
+            $this->get('/data-management?building=BILLING_PAGE&search='.$search)->assertInertia(fn ($page) => $page->where('records.total', 19));
+        }
+        $this->get('/data-management?building=BILLING_PAGE&year=2025&status=verified')->assertInertia(fn ($page) => $page
+            ->has('records.data', 1)->where('records.data.0.month', '2025-09-01')->where('records.current_page', 1));
+        $this->get('/data-management?building=BILLING_PAGE')->assertInertia(fn ($page) => $page
+            ->where('filters', ['search' => '', 'year' => '', 'status' => 'all'])->where('records.total', 20)->where('records.current_page', 1));
+    }
+
+    public function test_billing_filters_respect_assignments_archival_and_account_masking(): void
+    {
+        $assigned = $this->meter('ASSIGNED');
+        $other = $this->meter('HIDDEN');
+        $draft = MonthlyRecord::create(['meter_id' => $assigned->id, 'month' => '2026-10-01', 'kwh' => 100, 'source' => 'manual']);
+        MonthlyRecord::create(['meter_id' => $assigned->id, 'month' => '2026-09-01', 'kwh' => 200, 'source' => 'manual', 'verification_status' => 'rejected']);
+        MonthlyRecord::create(['meter_id' => $assigned->id, 'month' => '2024-08-01', 'kwh' => 300, 'source' => 'manual', 'verification_status' => 'rejected'])->delete();
+        MonthlyRecord::create(['meter_id' => $other->id, 'month' => '2023-10-01', 'kwh' => 999, 'source' => 'manual', 'verification_status' => 'verified']);
+        $user = User::factory()->role('facilities_personnel')->create();
+        $user->buildings()->attach($assigned->building_id);
+        $this->actingAs($user);
+        $response = $this->get('/data-management?building=ASSIGNED&search=October%202026&year=2026&status=draft');
+        $response->assertInertia(fn ($page) => $page->has('buildings', 1)->has('records.data', 1)
+            ->where('records.data.0.id', $draft->id)->where('years', ['2026'])->where('latestVerifiedPeriod', null));
+        $this->assertStringNotContainsString($assigned->meralco_account_ref, $response->getContent());
+        $this->assertStringNotContainsString($other->meralco_account_ref, $response->getContent());
+        $this->get('/data-management?building=ASSIGNED&status=all')->assertInertia(fn ($page) => $page
+            ->where('records.total', 2)->where('records.data.1.verificationStatus', 'rejected'));
+        $this->get('/data-management?building=HIDDEN&search=October&year=2023&status=verified&page=2')->assertNotFound();
+        $this->actingAs(User::factory()->role('facilities_personnel')->create())->get('/data-management?search=October&year=2026&status=draft')
+            ->assertInertia(fn ($page) => $page->has('buildings', 0)->has('records.data', 0)->has('years', 0)->where('records.total', 0));
+    }
+
+    public function test_billing_empty_results_and_invalid_filters_do_not_change_data(): void
+    {
+        $meter = $this->meter('BILLING_EMPTY');
+        MonthlyRecord::create(['meter_id' => $meter->id, 'month' => '2026-10-01', 'kwh' => 100, 'source' => 'manual', 'verification_status' => 'verified']);
+        $this->actingAs(User::factory()->admin()->create());
+        $this->get('/data-management?building=BILLING_EMPTY&search=September%202026&year=2026&status=draft')
+            ->assertInertia(fn ($page) => $page->has('records.data', 0)->where('records.total', 0)
+                ->where('records.from', null)->where('records.to', null)->where('records.current_page', 1)->where('records.last_page', 1)
+                ->where('records.prev_page_url', null)->where('records.next_page_url', null)->where('latestVerifiedPeriod', '2026-10-01')->where('years', ['2026']));
+        foreach (['status=pending' => 'status', 'status=rejected' => 'status', 'year=invalid' => 'year', 'search[]=invalid' => 'search', 'search='.str_repeat('x', 65) => 'search', 'page=0' => 'page'] as $query => $field) {
+            $this->get('/data-management?building=BILLING_EMPTY&'.$query)->assertSessionHasErrors($field);
+        }
+        $this->assertDatabaseCount('monthly_records', 1);
+        $this->assertDatabaseHas('monthly_records', ['verification_status' => 'verified', 'kwh' => 100]);
+        $this->assertDatabaseCount('monthly_record_revisions', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
 }

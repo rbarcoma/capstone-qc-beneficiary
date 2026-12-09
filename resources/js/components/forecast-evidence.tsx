@@ -12,8 +12,10 @@ import type { ForecastRun } from '@/types';
 
 export function ForecastMetrics({
     run,
+    showGuidance = true,
 }: {
     run: ForecastRun | null | undefined;
+    showGuidance?: boolean;
 }) {
     return (
         <>
@@ -78,10 +80,13 @@ export function ForecastMetrics({
                     })}
                 </TableBody>
             </Table>
-            <p className="mt-3 text-xs text-muted-foreground">
-                Identical historical periods for both methods. Undefined R² is
-                not zero or a perfect score. Model selection is not automatic.
-            </p>
+            {showGuidance && (
+                <p className="mt-3 text-xs text-muted-foreground">
+                    Identical historical periods for both methods. Undefined R²
+                    is not zero or a perfect score. Model selection is not
+                    automatic.
+                </p>
+            )}
         </>
     );
 }

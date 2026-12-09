@@ -29,4 +29,14 @@ class MonthlyRecordPolicy
     {
         return $user->hasRole(UserRole::Admin, UserRole::EnergyManager);
     }
+
+    public function reject(User $user, MonthlyRecord $record): bool
+    {
+        return $record->verification_status === 'draft' && $this->verify($user, $record);
+    }
+
+    public function delete(User $user, MonthlyRecord $record): bool
+    {
+        return $record->verification_status === 'rejected' && $this->correct($user, $record);
+    }
 }

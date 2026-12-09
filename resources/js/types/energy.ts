@@ -27,26 +27,43 @@ export type AnalyticsData = {
     canViewCost: boolean;
     issues: EnergyIssue[];
 };
+type PreprocessingPagination = {
+    total: number;
+    from: number | null;
+    to: number | null;
+    current_page: number;
+    last_page: number;
+    prev_page_url: string | null;
+    next_page_url: string | null;
+};
+
 export type PreprocessingData = {
     buildings: EnergyBuilding[];
     selectedBuildingCode: string | null;
     latestVerifiedPeriod: string | null;
-    metrics: { uploaded: number; verified: number; gaps: number };
+    metrics: {
+        uploaded: number;
+        verified: number;
+        processed: number;
+        gaps: number;
+        weatherComplete: number;
+    };
+    weatherFilters: { search: string; year: string; coverage: string };
+    weatherYears: string[];
     issues: EnergyIssue[];
     currentDataset: DatasetSummary | null;
-    versions: {
-        id: number;
-        version: number;
-        cutoff: string;
-        rows: number;
-        current: boolean;
-    }[];
+    versions: PreprocessingPagination & {
+        data: {
+            id: number;
+            version: number;
+            cutoff: string;
+            rows: number;
+            current: boolean;
+        }[];
+    };
     lastCompletedMonth: string;
     operationResult: { message: string } | null;
-    weather: {
-        total: number;
-        prev_page_url: string | null;
-        next_page_url: string | null;
+    weather: PreprocessingPagination & {
         data: {
             id: number;
             month: string;

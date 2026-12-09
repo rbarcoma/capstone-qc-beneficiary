@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Building;
 use App\Models\User;
 use App\Services\BuildingAnalytics;
+use App\Services\ForecastRead;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -12,7 +13,7 @@ use Inertia\Response;
 
 class AnalyticsController extends Controller
 {
-    public function index(Request $request, BuildingAnalytics $analytics): Response
+    public function index(Request $request, BuildingAnalytics $analytics, ForecastRead $forecasts): Response
     {
         /** @var User $user */
         $user = $request->user();
@@ -20,10 +21,16 @@ class AnalyticsController extends Controller
         $code = $request->query('building', $buildings->first()?->code);
         abort_unless($code === null || (is_string($code) && $buildings->contains('code', $code)), 404);
         $building = $buildings->keyBy('code')->get($code ?? '');
+        $data = $building ? $analytics->read($building, $user) : null;
+        $forecastData = $building ? $forecasts->read($building, $user) : null;
+        $current = $forecastData['current'] ?? null;
 
         return Inertia::render('energy-analytics', [
             'buildings' => $buildings->map(fn (Building $item) => $item->only(['id', 'code', 'name'])), 'selectedBuildingCode' => $code,
-            'analytics' => $building ? $analytics->read($building, $user) : null,
+            'analytics' => $data,
+            'forecast' => $current && $current['sourceCurrent'] && $current['state'] === 'current'
+                && ($data['dataset']['fingerprint'] ?? null) === ($forecastData['eligibility']['datasetFingerprint'] ?? null)
+                ? ['month' => $current['targetMonth'], 'kwh' => $current['predictionKwh']] : null,
         ]);
     }
 
@@ -64,11 +71,16 @@ class AnalyticsController extends Controller
             unset($row);
         }
 
+        $completePeriod = $period !== null && $rows !== [] && ! in_array(null, array_column($rows, 'kwh'), true);
+        $canViewCost = $data !== [] && reset($data)['canViewCost'];
+        $costs = array_column($rows, 'costPhp');
+
         return Inertia::render('building-comparison', [
             'rows' => $rows, 'periods' => $periods, 'selectedPeriod' => $period,
-            'portfolioKwh' => $period !== null && $rows !== [] ? array_sum(array_column($rows, 'kwh')) : null,
+            'portfolioKwh' => $completePeriod ? array_sum(array_column($rows, 'kwh')) : null,
+            'portfolioCostPhp' => $completePeriod && $canViewCost && ! in_array(null, $costs, true) ? array_sum($costs) : null,
             'floorAreaCount' => $buildings->filter(fn (Building $building) => $building->floor_area_m2 !== null && $building->floor_area_m2 > 0)->count(),
-            'canViewCost' => $data === [] ? false : reset($data)['canViewCost'],
+            'canViewCost' => $canViewCost,
         ]);
     }
 

@@ -12,6 +12,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -26,16 +27,46 @@ class PreprocessingController extends Controller
         $building = $buildings->keyBy('code')->get($code ?? '');
         $inspection = $building ? $pipeline->inspect($building) : null;
         $current = $building ? Dataset::where('building_id', $building->id)->where('fingerprint', $inspection['fingerprint'])->first() : null;
-        $versions = Dataset::where('building_id', $building->id ?? 0)->latest('version')->limit(10)->get();
+        $input = $request->validate([
+            'weather_search' => ['nullable', 'string', 'max:64'],
+            'weather_year' => ['nullable', 'integer', 'digits:4', 'min:1', 'max:9999'],
+            'weather_coverage' => ['nullable', Rule::in(['all', 'complete', 'incomplete'])],
+            'weather_page' => ['nullable', 'integer', 'min:1', 'max:1000000'],
+            'versions_page' => ['nullable', 'integer', 'min:1', 'max:1000000'],
+        ]);
+        $search = trim($input['weather_search'] ?? '');
+        $year = (string) ($input['weather_year'] ?? '');
+        $coverage = $input['weather_coverage'] ?? 'all';
+        $weatherRecords = WeatherRecord::where('location_key', $weather->locationKey());
+        $filteredWeather = clone $weatherRecords;
+        if ($search !== '') {
+            $filteredWeather->where(fn ($query) => $query
+                ->whereRaw("LOCATE(?, DATE_FORMAT(month, '%Y-%m')) > 0", [$search])
+                ->orWhereRaw("LOCATE(?, DATE_FORMAT(month, '%M %Y')) > 0", [$search])
+                ->orWhereRaw("LOCATE(?, DATE_FORMAT(month, '%b %Y')) > 0", [$search]));
+        }
+        if ($year !== '') {
+            $filteredWeather->whereYear('month', (int) $year);
+        }
+        if ($coverage !== 'all') {
+            $filteredWeather->where('is_complete', $coverage === 'complete');
+        }
+        $versions = Dataset::where('building_id', $building->id ?? 0)->latest('version')->paginate(10, ['*'], 'versions_page')->withQueryString();
 
         return Inertia::render('preprocessing', [
             'buildings' => $buildings->map(fn (Building $item) => $item->only(['id', 'code', 'name'])), 'selectedBuildingCode' => $code,
             'latestVerifiedPeriod' => $inspection && $inspection['rows'] !== [] ? $inspection['rows'][count($inspection['rows']) - 1]['month'] : null,
-            'metrics' => ['uploaded' => $inspection['uploaded_periods'] ?? 0, 'verified' => $inspection['verified_periods'] ?? 0, 'gaps' => $inspection['billing_gaps'] ?? 0],
+            'metrics' => [
+                'uploaded' => $inspection['uploaded_periods'] ?? 0, 'verified' => $inspection['verified_periods'] ?? 0,
+                'processed' => $current->rows_count ?? 0, 'gaps' => $inspection['billing_gaps'] ?? 0,
+                'weatherComplete' => count(array_filter($inspection['rows'] ?? [], fn ($row) => $row['weather_complete'])),
+            ],
             'issues' => $inspection['issues'] ?? [], 'currentDataset' => $current?->only(['id', 'version', 'rows_count', 'weather_complete_count', 'fingerprint']),
-            'versions' => $versions->map(fn (Dataset $dataset) => ['id' => $dataset->id, 'version' => $dataset->version, 'cutoff' => $dataset->cutoff_month->toDateString(), 'rows' => $dataset->rows_count, 'current' => $dataset->id === $current?->id]),
+            'versions' => $versions->through(fn (Dataset $dataset) => ['id' => $dataset->id, 'version' => $dataset->version, 'cutoff' => $dataset->cutoff_month->toDateString(), 'rows' => $dataset->rows_count, 'current' => $dataset->id === $current?->id]),
             'lastCompletedMonth' => substr($pipeline->cutoff(), 0, 7),
-            'weather' => WeatherRecord::where('location_key', $weather->locationKey())->orderByDesc('month')->paginate(12)->withQueryString()->through(fn (WeatherRecord $record) => [
+            'weatherFilters' => ['search' => $search, 'year' => $year, 'coverage' => $coverage],
+            'weatherYears' => (clone $weatherRecords)->selectRaw('YEAR(month) as year')->distinct()->orderByDesc('year')->pluck('year')->map(fn ($year) => (string) $year)->values(),
+            'weather' => $filteredWeather->orderByDesc('month')->orderBy('id')->paginate(10, ['*'], 'weather_page')->withQueryString()->through(fn (WeatherRecord $record) => [
                 'id' => $record->id, 'month' => $record->month->toDateString(), 'values' => $record->weather_values, 'units' => $record->units,
                 'complete' => $record->is_complete, 'quality' => $record->quality,
                 'source' => $record->source_metadata, 'fetchedAt' => $record->fetched_at,

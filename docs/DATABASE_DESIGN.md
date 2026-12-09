@@ -65,7 +65,7 @@ Names are indicative; align with Laravel conventions when implementing. Order of
 | --- | --- | --- | --- |
 | `buildings` | name, code (HIGHRISE/TREASURY), floor_area_m2 (nullable), operating_hours, notes, deleted_at | Proposal Table 9 | Existing and verified (P2/P3) |
 | `meters` | building_id FK, meralco_account_ref (restricted visibility), tariff_class, status, deleted_at | Proposal §9.1 | Existing and verified (P3) |
-| `monthly_records` | meter_id FK, month, kwh, billed_demand_kw, cost_php, power_factor, verification_status, notes, source, uploaded_by, last_edited_by, verified_by, verified_at, version | Proposal Table 9 + Appendix A | Existing and verified (P4); unique (meter_id, month), retained FK history |
+| `monthly_records` | meter_id FK, month, kwh, billed_demand_kw, cost_php, power_factor, verification_status, notes, source, uploaded_by, last_edited_by, verified_by, verified_at, version | Proposal Table 9 + Appendix A | Existing and verified (P4); unique active (meter_id, month), archived copies retained; see migration000017 below |
 | `monthly_record_revisions` | monthly_record_id, actor_id, reason, before/after JSON, timestamps | Proposal §9.3 corrections rule | Existing and verified (P4), paginated operational history for Admin/Energy Manager |
 | `weather_records` | location_key/month, source, coordinates, weather_values, units, quality, raw_values, source_metadata, content_hash, fetched_at | NASA POWER contract in `NASA_POWER_DATA_CONTRACT.md` | Existing and verified (P5); null/incomplete distinct from zero |
 | `user_building` pivot | user_id, building_id | Building-level permissions | Existing and verified (P2) |
@@ -92,6 +92,12 @@ Names are indicative; align with Laravel conventions when implementing. Order of
 ### 2.3 Capstone reference (external, `~/Documents/capstone-dss-clone` — not part of this repo)
 
 Capstone migrations that exist there and may inform naming: `users` (+role, +permissions columns), `forecasts`, `datasets`, `consumption_records`, `climate_records`, `processed_records`, `forecast_results`, `dss_results`, `dss_result_revisions`, `reports`, `activity_logs`, `audit_trails`. Port concepts deliberately; do not copy migrations blindly.
+
+### Monthly record rejection and removal (2026-11-21, Existing and verified)
+
+User-authorized migration `000017` adds `deleted_at` and generated `active_slot` (1 for active rows, NULL for archived). Unique `(meter_id, month, active_slot)` replaces the previous unique key, retaining one active meter/month while allowing replacement after archival. Only Draft can be rejected by a different Admin/Energy Manager; required reason, version check, revision and audit are atomic. Rejected rows remain reviewable/editable; edits return Draft and require independent verification. Only rejected rows can be soft-removed by Admin/EM, with version check and audit. Verified rows cannot be rejected/removed. Soft removal excludes the row from normal queries without deleting evidence/history; no hard-delete or restore endpoint is supplied. Rollback refuses rejected/archived history rather than discard it. Actual MySQL down/up and rollback guards verified in isolated tests. Existing 37 development rows' original-column hash stayed `6108f35593b3c7cc175758a102d1d9f59d72ab1cc4f4a0ef06e1d031441a0d46` across additive application.
+
+**Registry input contract (2026-11-29, Existing and verified):** Floor area is now required on building create/update (numeric, non-negative, max9999999999.99) by explicit user request. The nullable database column is retained for historical rows; no values are inferred or backfilled. Building edits and optional new-meter creation share one transaction and roll back together on meter failure. Registered identifiers/masking and existing meter-edit rules remain unchanged.
 
 ## 3. Data governance rules (proposal §9.3 — binding for implementation)
 

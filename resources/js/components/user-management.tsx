@@ -997,9 +997,13 @@ function AccountConfirmation({
 export default function UserManagement({
     data,
     children,
+    pageInfo,
+    accountsInfo,
 }: {
     data: UsersAccessData;
     children?: ReactNode;
+    pageInfo?: ReactNode;
+    accountsInfo?: ReactNode;
 }) {
     const { auth } = usePage().props;
     const [modal, setModal] = useState<{
@@ -1132,13 +1136,12 @@ export default function UserManagement({
                     <p className="text-[11px] font-bold tracking-[0.06em] text-[#2e61a1] uppercase">
                         QC Energy Intelligence • Workspace
                     </p>
-                    <h1 className="mt-1.5 text-[29px] leading-9 font-semibold text-[#1c2b40]">
-                        Users &amp; Access
-                    </h1>
-                    <p className="mt-2 text-sm text-muted-foreground">
-                        Manage accounts, role-limited access and assigned
-                        buildings.
-                    </p>
+                    <div className="mt-1.5 flex items-center gap-2">
+                        <h1 className="text-[29px] leading-9 font-semibold text-[#1c2b40]">
+                            Users &amp; Access
+                        </h1>
+                        {pageInfo}
+                    </div>
                 </div>
                 <Button ref={add} onClick={(event) => open('create', event)}>
                     <Plus className="size-4" />
@@ -1158,14 +1161,12 @@ export default function UserManagement({
                 className="space-y-4 rounded-[13px] border bg-card p-4 sm:p-5"
                 aria-labelledby="accounts-title"
             >
-                <h2 id="accounts-title" className="text-[17px] font-semibold">
-                    User accounts
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                    {data.counts.total} accounts · {data.counts.active} active ·{' '}
-                    {data.counts.setupRequired} awaiting setup ·{' '}
-                    {data.counts.deactivated} deactivated
-                </p>
+                <div className="flex items-center gap-2">
+                    <h2 id="accounts-title" className="text-[17px] font-semibold">
+                        User accounts
+                    </h2>
+                    {accountsInfo}
+                </div>
                 <form
                     className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1fr_auto]"
                     onSubmit={(event) => {

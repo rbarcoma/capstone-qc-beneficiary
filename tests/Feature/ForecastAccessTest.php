@@ -133,4 +133,26 @@ class ForecastAccessTest extends TestCase
         $this->actingAs($f['user'])->get('/model-evaluation?run='.$older)->assertInertia(fn ($page) => $page
             ->where('data.current.id', $run->id)->where('data.evaluation.id', $older));
     }
+
+    public function test_energy_analytics_only_projects_a_current_authorized_issued_next_month_forecast(): void
+    {
+        $f = $this->forecastFixture();
+        $this->actingAs($f['user'])->get('/energy-analytics?building='.$f['building']->code)
+            ->assertInertia(fn ($page) => $page->where('forecast', null)->has('analytics.rows', 16));
+        $run = app(ForecastIssuance::class)->issue($f['building'], $f['user'])['forecast'];
+        $response = $this->get('/energy-analytics?building='.$f['building']->code);
+        $response->assertInertia(fn ($page) => $page->where('forecast.month', '2026-09-01')
+            ->where('forecast.kwh', 420)->has('forecast', 2)->has('analytics.rows', 16));
+        $actor = User::factory()->role('facilities_personnel')->create();
+        $this->actingAs($actor)->get('/energy-analytics?building='.$f['building']->code)->assertNotFound();
+        $actor->buildings()->attach($f['building']->id);
+        $this->get('/energy-analytics?building='.$f['building']->code)->assertInertia(fn ($page) => $page
+            ->where('forecast.kwh', 420)->where('analytics.canViewCost', false)->where('analytics.rows.0.costPhp', null));
+        MonthlyRecord::where('meter_id', $f['meters'][0]->id)->where('month', '2026-08-01')
+            ->update(['verification_status' => 'draft', 'version' => 2]);
+        $this->get('/energy-analytics?building='.$f['building']->code)->assertInertia(fn ($page) => $page
+            ->where('forecast', null)->where('analytics.stale', true)->has('analytics.rows', 0));
+        $this->assertDatabaseCount('forecasts', 1);
+        $this->assertSame($run->id, Forecast::firstOrFail()->id);
+    }
 }

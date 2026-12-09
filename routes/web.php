@@ -59,6 +59,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('billing-evidence/{evidence}/verify', [BillingEvidenceController::class, 'verify'])->middleware('throttle:20,1')->name('billing-evidence.verify');
         Route::post('billing-evidence/services', [BillingEvidenceController::class, 'mapService'])->middleware(['role:admin', 'throttle:10,1'])->name('billing-evidence.services');
         Route::post('monthly-records/{record}/verify', [VerificationController::class, 'verify'])->name('monthly-records.verify');
+        Route::post('monthly-records/{record}/reject', [VerificationController::class, 'reject'])->name('monthly-records.reject');
+        Route::delete('monthly-records/{record}', [VerificationController::class, 'destroy'])->name('monthly-records.destroy');
         Route::patch('monthly-records/{record}/correct', [VerificationController::class, 'correct'])->name('monthly-records.correct');
         Route::get('monthly-records/{record}/history', [VerificationController::class, 'history'])->name('monthly-records.history');
     });

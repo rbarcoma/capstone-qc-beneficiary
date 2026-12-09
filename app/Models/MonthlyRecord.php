@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 
 /**
@@ -19,6 +20,8 @@ use Illuminate\Support\Carbon;
 #[Fillable(['meter_id', 'month', 'kwh', 'billed_demand_kw', 'cost_php', 'power_factor', 'notes', 'verification_status', 'source', 'uploaded_by', 'verified_by', 'verified_at', 'last_edited_by', 'version'])]
 class MonthlyRecord extends Model
 {
+    use SoftDeletes;
+
     /** @return array<string, string> */
     protected function casts(): array
     {
@@ -43,7 +46,7 @@ class MonthlyRecord extends Model
     /** @return array<string, mixed> */
     public function snapshot(): array
     {
-        return $this->only(['meter_id', 'month', 'kwh', 'billed_demand_kw', 'cost_php', 'power_factor', 'notes', 'verification_status', 'uploaded_by', 'last_edited_by', 'verified_by', 'verified_at', 'version']);
+        return $this->only(['meter_id', 'month', 'kwh', 'billed_demand_kw', 'cost_php', 'power_factor', 'notes', 'verification_status', 'uploaded_by', 'last_edited_by', 'verified_by', 'verified_at', 'version', 'deleted_at']);
     }
 
     /** @return array<string, mixed> */
@@ -56,6 +59,8 @@ class MonthlyRecord extends Model
             'verificationStatus' => $this->verification_status, 'meterLabel' => $this->meter?->maskedRef(),
             'version' => $this->version, 'canVerify' => $this->verification_status === 'draft' && $user->can('verify', $this),
             'canCorrect' => $user->can('correct', $this),
+            'canReject' => $this->verification_status === 'draft' && $user->can('reject', $this),
+            'canRemove' => $this->verification_status === 'rejected' && $user->can('delete', $this),
         ];
     }
 

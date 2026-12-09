@@ -53,6 +53,52 @@ class RecommendationWorkflowTest extends TestCase
         return ['decision' => 'accepted', 'version' => $version, 'note' => 'Reviewed the source evidence.', 'owner_id' => $owner->id, 'due_date' => '2026-11-20'];
     }
 
+    public function test_monthly_read_filters_keep_current_rows_independent_and_preserve_historical_snapshots(): void
+    {
+        $f = $this->recommendationFixture();
+        $item = $f['recommendation'];
+        for ($i = 1; $i <= 11; $i++) {
+            $copy = $item->replicate();
+            $copy->subject_key = 'catalogue:fixture-'.$i;
+            $copy->title = 'Synthetic history '.$i;
+            $copy->save();
+        }
+        $url = '/decision-support?building='.$f['building']->code;
+        $this->actingAs($f['user'])->get($url)->assertInertia(fn ($p) => $p
+            ->has('currentRecommendations', 12)->has('recommendations.data', 10)
+            ->where('recommendations.total', 12)->where('selectedForecastMonth', '2026-09-01'));
+        $this->get($url.'&search=Synthetic%20review')->assertInertia(fn ($p) => $p
+            ->has('currentRecommendations', 12)->has('recommendations.data', 1));
+        $this->get($url.'&page=2')->assertInertia(fn ($p) => $p->has('recommendations.data', 2));
+        $this->get($url.'&history_month=2026-09-01')->assertInertia(fn ($p) => $p->where('recommendations.total', 12));
+        $this->get($url.'&history_month=2020-01-01')->assertNotFound();
+        $this->get($url.'&month=2020-01-01')->assertNotFound();
+        $this->get($url.'&search=%25')->assertInertia(fn ($p) => $p->where('recommendations.total', 0));
+        $this->post('/recommendations/'.$item->id.'/decide', ['decision' => 'deferred', 'version' => 1, 'note' => 'Synthetic retained decision'])->assertSessionHasNoErrors();
+        MonthlyRecord::whereHas('meter', fn ($q) => $q->where('building_id', $f['building']->id))->first()->increment('kwh');
+        $this->get($url.'&search=Synthetic%20review')->assertInertia(fn ($p) => $p
+            ->has('currentRecommendations', 0)->where('recommendations.data.0.canDecide', false)
+            ->where('recommendations.data.0.evidence', null)
+            ->where('recommendations.data.0.storedEvidence.forecast_kwh', 420)
+            ->where('recommendations.data.0.recordedPriority', 'high')
+            ->where('recommendations.data.0.history.0.source_snapshot.evidence.forecast_kwh', 420)
+            ->where('recommendations.data.0.history.0.note', 'Synthetic retained decision'));
+    }
+
+    public function test_history_filters_do_not_bypass_building_or_cost_scope(): void
+    {
+        $f = $this->recommendationFixture(false);
+        $item = $f['recommendation'];
+        $item->update(['contains_cost_data' => true]);
+        $facilities = User::factory()->role('facilities_personnel')->create();
+        $this->actingAs($facilities)->get('/decision-support?building='.$f['building']->code)->assertNotFound();
+        $facilities->buildings()->attach($f['building']);
+        $this->get('/decision-support?building='.$f['building']->code.'&search=Synthetic')->assertInertia(fn ($p) => $p
+            ->has('recommendations.data', 0)->has('currentRecommendations', 0)->where('evaluation.canEvaluate', false));
+        $this->actingAs($f['user'])->get('/decision-support?building='.$f['building']->code)->assertInertia(fn ($p) => $p
+            ->has('currentRecommendations', 0)->where('recommendations.data.0.canDecide', false)->where('recommendations.data.0.storedEvidence.forecast_kwh', 420));
+    }
+
     public function test_acceptance_preserves_sources_and_creates_exactly_one_action_and_audit(): void
     {
         $f = $this->recommendationFixture();

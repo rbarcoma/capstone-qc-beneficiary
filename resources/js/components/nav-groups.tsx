@@ -5,6 +5,7 @@ import {
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
+    useSidebar,
 } from '@/components/ui/sidebar';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { cn } from '@/lib/utils';
@@ -12,6 +13,7 @@ import type { NavGroup } from '@/types';
 
 export function NavGroups({ groups }: { groups: NavGroup[] }) {
     const { isCurrentUrl } = useCurrentUrl();
+    const { setOpenMobile } = useSidebar();
 
     return (
         <>
@@ -30,7 +32,13 @@ export function NavGroups({ groups }: { groups: NavGroup[] }) {
                                         tooltip={{ children: item.title }}
                                         className="h-[42px] gap-3 rounded-[9px] px-3 text-[12.5px]"
                                     >
-                                        <Link href={item.href} prefetch>
+                                        <Link
+                                            href={item.href}
+                                            prefetch
+                                            onSuccess={() =>
+                                                setOpenMobile(false)
+                                            }
+                                        >
                                             {item.icon && (
                                                 <item.icon className="size-4" />
                                             )}

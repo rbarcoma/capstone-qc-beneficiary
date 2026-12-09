@@ -1,5 +1,12 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
+import { Zap, Gauge, TrendingUp, ShieldCheck, Receipt } from 'lucide-react';
+import {
+    InfoDialog,
+    MetricCard,
+    TablePager,
+    formatMonth,
+} from '@/components/analytics-workspace';
 import { toast } from 'sonner';
 import ActionTrackerController from '@/actions/App/Http/Controllers/ActionTrackerController';
 import DecisionSupportController from '@/actions/App/Http/Controllers/DecisionSupportController';
@@ -12,6 +19,7 @@ import DecisionSupportInformation from '@/components/decision-support-informatio
 import HistoricalEffectiveRates from '@/components/historical-effective-rates';
 import {
     EnergyFilters,
+    formatEnergy,
     EnergyFooter,
     EnergyHeader,
 } from '@/components/energy-workspace';
@@ -43,6 +51,10 @@ type Recommendation = {
     version: number;
     ruleCode: string;
     subjectKey: string;
+    subjectSnapshot: Record<string, unknown> | null;
+    storedEvidence: Record<string, unknown> | null;
+    storedMessage: string | null;
+    recordedPriority: string | null;
     title: string;
     targetMonth: string;
     forecastId: number;
@@ -63,6 +75,7 @@ type Recommendation = {
         note: string;
         recommendation_version: number;
         created_at: string;
+        source_snapshot: Record<string, unknown>;
     }[];
     action: {
         id: number;
@@ -157,6 +170,11 @@ function RecommendationReview({
                     Due {item.action.dueDate} · {item.action.status}
                 </p>
             )}
+            {item.history.length === 0 && (
+                <p className="mt-3 text-sm text-muted-foreground">
+                    No recorded decisions.
+                </p>
+            )}
             {item.history.length > 0 && (
                 <details className="mt-3 max-w-64">
                     <summary className="cursor-pointer text-primary">
@@ -188,7 +206,7 @@ function RecommendationReview({
                     if (!form.processing) setOpen(value);
                 }}
             >
-                <DialogContent>
+                <DialogContent className="max-h-[90dvh] overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle>
                             Review {item.ruleCode}: {item.title}
@@ -339,6 +357,165 @@ function RecommendationReview({
     );
 }
 
+function RecommendationTable({
+    items,
+    history = false,
+    onView,
+}: {
+    items: Recommendation[];
+    history?: boolean;
+    onView: (item: Recommendation) => void;
+}) {
+    return (
+        <div
+            role="region"
+            aria-label={
+                history
+                    ? 'Monthly recommendation history'
+                    : 'Current recommendations'
+            }
+            tabIndex={0}
+            className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-ring"
+        >
+            <table className="w-full min-w-[850px] text-left text-xs">
+                <thead className="bg-secondary text-primary">
+                    <tr>
+                        {(history
+                            ? [
+                                  'Month / rule',
+                                  'Recommendation',
+                                  'Recorded priority',
+                                  'Decision status',
+                                  'Action status',
+                                  'Details',
+                              ]
+                            : [
+                                  'Rule',
+                                  'Recommendation',
+                                  'Numerical evidence',
+                                  'Priority',
+                                  'Decision status',
+                                  'Details',
+                              ]
+                        ).map((label) => (
+                            <th key={label} className="px-3 py-3 font-semibold">
+                                {label}
+                            </th>
+                        ))}
+                    </tr>
+                </thead>
+                <tbody>
+                    {items.map((item) => (
+                        <tr key={item.id} className="border-b align-top">
+                            <td className="px-3 py-4">
+                                {history && (
+                                    <p className="mb-2">
+                                        {formatMonth(item.targetMonth)}
+                                    </p>
+                                )}
+                                <Badge variant="secondary">
+                                    {item.ruleCode}
+                                </Badge>
+                            </td>
+                            <td className="max-w-xs px-3 py-4">
+                                <p className="font-semibold">{item.title}</p>
+                                <p className="mt-1 text-muted-foreground">
+                                    {item.subjectKey}
+                                </p>
+                                {history &&
+                                    (!item.sourceCurrent ||
+                                        !item.policyCurrent) && (
+                                        <p className="mt-1 text-muted-foreground">
+                                            Historical ·{' '}
+                                            {item.sourceCurrent
+                                                ? 'policy inactive'
+                                                : 'source not current'}
+                                        </p>
+                                    )}
+                            </td>
+                            {!history && (
+                                <td className="max-w-xs px-3 py-4">
+                                    <p>
+                                        {item.message ?? 'No recorded summary'}
+                                    </p>
+                                    <div className="mt-2">
+                                        <EvidenceValues
+                                            value={
+                                                item.evidence &&
+                                                ('value' in item.evidence
+                                                    ? Object.fromEntries(
+                                                          [
+                                                              'measure',
+                                                              'value',
+                                                              'operator',
+                                                              'threshold',
+                                                          ]
+                                                              .filter(
+                                                                  (key) =>
+                                                                      key in
+                                                                      item.evidence!,
+                                                              )
+                                                              .map((key) => [
+                                                                  key,
+                                                                  item
+                                                                      .evidence![
+                                                                      key
+                                                                  ],
+                                                              ]),
+                                                      )
+                                                    : Object.fromEntries(
+                                                          Object.entries(
+                                                              item.evidence,
+                                                          )
+                                                              .filter(
+                                                                  ([
+                                                                      key,
+                                                                      value,
+                                                                  ]) =>
+                                                                      typeof value ===
+                                                                          'number' &&
+                                                                      !/id|version/i.test(
+                                                                          key,
+                                                                      ),
+                                                              )
+                                                              .slice(0, 4),
+                                                      ))
+                                            }
+                                        />
+                                    </div>
+                                </td>
+                            )}
+                            <td className="px-3 py-4 capitalize">
+                                {(history
+                                    ? item.recordedPriority
+                                    : item.priority) ?? 'Not recorded'}
+                            </td>
+                            <td className="px-3 py-4 capitalize">
+                                {item.decision}
+                            </td>
+                            {history && (
+                                <td className="px-3 py-4 capitalize">
+                                    {item.action?.status ?? 'No action'}
+                                </td>
+                            )}
+                            <td className="px-3 py-4">
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    aria-label={`View details for ${item.ruleCode}: ${item.title}`}
+                                    onClick={() => onView(item)}
+                                >
+                                    View Details
+                                </Button>
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
 export default function DecisionSupport() {
     const page = usePage();
     const {
@@ -358,7 +535,15 @@ export default function DecisionSupport() {
         today,
         operationResult,
         dssAccess,
+        forecastMonths,
+        selectedForecastMonth,
+        historyFilters,
+        currentRecommendations,
     } = page.props as unknown as {
+        forecastMonths: string[];
+        selectedForecastMonth: string | null;
+        historyFilters: { month: string | null; search: string };
+        currentRecommendations: Recommendation[];
         buildings: EnergyBuilding[];
         selectedBuildingCode: string | null;
         latestVerifiedPeriod: string | null;
@@ -380,12 +565,23 @@ export default function DecisionSupport() {
             prev_page_url: string | null;
             next_page_url: string | null;
             total: number;
+            current_page: number;
         };
         owners: Owner[];
         today: string;
         operationResult: string | null;
         dssAccess: { configuration: boolean; billingEvidence: boolean };
     };
+    const [selectedItem, setSelected] = useState<Recommendation | null>(null);
+    const selected = selectedItem
+        ? (currentRecommendations.find((item) => item.id === selectedItem.id) ??
+          recommendations.data.find((item) => item.id === selectedItem.id) ??
+          selectedItem)
+        : null;
+    const [historySearch, setHistorySearch] = useState(historyFilters.search);
+    const [historyMonth, setHistoryMonth] = useState(
+        historyFilters.month ?? '',
+    );
     const [evaluating, setEvaluating] = useState(false);
     const runEvaluation = () => {
         if (
@@ -406,6 +602,23 @@ export default function DecisionSupport() {
         );
     };
     const query = { building: selectedBuildingCode };
+    const activeComparison =
+        comparison?.state === 'available' &&
+        comparison.targetMonth === selectedForecastMonth
+            ? comparison
+            : null;
+    const latestActual = exploratoryHistory?.consumption?.actual;
+    const applyHistory = (search: string, month: string) =>
+        router.get(
+            DecisionSupportController.index.url(),
+            {
+                ...query,
+                month: selectedForecastMonth,
+                history_month: month || undefined,
+                search: search || undefined,
+            },
+            { preserveScroll: true },
+        );
     const requested = new URL(
         page.url,
         'http://inertia.local',
@@ -423,7 +636,9 @@ export default function DecisionSupport() {
         <EnergyFilters
             buildings={buildings}
             selected={selectedBuildingCode}
-            latest={latestVerifiedPeriod}
+            latest={
+                latestVerifiedPeriod ? formatMonth(latestVerifiedPeriod) : null
+            }
             onChange={(building) =>
                 router.get(
                     DecisionSupportController.index.url({
@@ -484,48 +699,182 @@ export default function DecisionSupport() {
         <>
             <Head title="Decision Support" />
             <div className="flex min-w-0 flex-1 flex-col gap-5 px-4 pt-6 pb-10 sm:px-7">
-                <EnergyHeader
-                    title="Decision Support"
-                    description="Review this building’s monthly evidence and recommendations."
-                />
-                {filters}
+                <div>
+                    <p className="text-[11px] font-bold tracking-wide text-primary uppercase">
+                        QC Energy Intelligence • Workspace
+                    </p>
+                    <div className="mt-1.5 flex items-center gap-2">
+                        <h1 className="text-[29px] leading-9 font-semibold">
+                            Decision Support
+                        </h1>
+                        <InfoDialog
+                            label="About Decision Support"
+                            title="About Decision Support"
+                            description="Review recorded recommendations and their supporting monthly evidence."
+                        >
+                            <p>
+                                Forecasts estimate consumption; approved rules
+                                explain recommendations. Only the Energy Manager
+                                can accept, reject or defer a recommendation.
+                                Acceptance creates an assigned action.
+                            </p>
+                            <p>
+                                Historical records retain their original
+                                evidence. Superseded sources and inactive
+                                policies cannot authorize new decisions. No
+                                recommendation is automatically a procurement
+                                decision.
+                            </p>
+                        </InfoDialog>
+                    </div>
+                </div>
+                <div className="flex flex-wrap items-end gap-4">
+                    {filters}
+                    <div className="space-y-1.5">
+                        <Label className="block" htmlFor="forecast-month">
+                            Forecast month
+                        </Label>
+                        <select
+                            id="forecast-month"
+                            className="h-10 max-w-full rounded-md border bg-card px-3 text-sm"
+                            value={selectedForecastMonth ?? ''}
+                            disabled={!forecastMonths.length}
+                            onChange={(event) =>
+                                router.get(
+                                    DecisionSupportController.index.url(),
+                                    {
+                                        building: selectedBuildingCode,
+                                        month: event.target.value,
+                                    },
+                                )
+                            }
+                        >
+                            {!forecastMonths.length && (
+                                <option value="">No recorded forecasts</option>
+                            )}
+                            {forecastMonths.map((month) => (
+                                <option key={month} value={month}>
+                                    {formatMonth(month)}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                </div>
                 {operationResult && (
                     <p role="status" className="text-sm text-primary">
                         {operationResult}
                     </p>
                 )}
-                <DecisionSupportInformation
-                    comparison={comparison}
-                    readiness={readiness}
-                    showCost={historicalRates !== null}
-                    tariffActive={evaluation.tariffActive}
-                />
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5 [&>:last-child]:col-span-2 md:[&>:last-child]:col-span-1 [&>[data-slot=card]]:py-0">
+                    <MetricCard
+                        compact
+                        title="Forecast consumption"
+                        icon={Zap}
+                        value={
+                            activeComparison
+                                ? `${formatEnergy(activeComparison.forecastKwh)} kWh`
+                                : 'Unavailable'
+                        }
+                        description={
+                            selectedForecastMonth
+                                ? formatMonth(selectedForecastMonth)
+                                : 'No current issued forecast'
+                        }
+                    />
+                    <MetricCard
+                        compact
+                        title="Latest verified consumption"
+                        icon={Gauge}
+                        value={
+                            latestActual?.state === 'verified'
+                                ? `${formatEnergy(latestActual.value)} kWh`
+                                : 'Unavailable'
+                        }
+                        description={
+                            latestActual
+                                ? formatMonth(latestActual.month)
+                                : 'Complete building coverage required'
+                        }
+                    />
+                    <MetricCard
+                        compact
+                        title="Percentage difference"
+                        icon={TrendingUp}
+                        value={
+                            activeComparison?.differencePercent != null
+                                ? `${activeComparison.differencePercent > 0 ? '+' : ''}${formatEnergy(activeComparison.differencePercent)}%`
+                                : activeComparison?.referenceKwh === 0
+                                  ? 'Undefined'
+                                  : 'Unavailable'
+                        }
+                        description={
+                            activeComparison?.referenceKwh === 0
+                                ? 'Latest verified consumption is zero'
+                                : 'Current forecast vs latest verified month'
+                        }
+                    />
+                    <MetricCard
+                        compact
+                        title="Readiness"
+                        icon={ShieldCheck}
+                        value={
+                            readiness?.state === 'current_forecast'
+                                ? 'Forecast ready'
+                                : readiness?.eligible
+                                  ? 'Ready to issue'
+                                  : 'Not ready'
+                        }
+                        description={
+                            readiness
+                                ? `${readiness.observations} periods · ${readiness.requiredObservations} minimum`
+                                : 'Select an authorized building'
+                        }
+                    />
+                    <MetricCard
+                        compact
+                        title="Cost availability"
+                        icon={Receipt}
+                        value={
+                            !historicalRates
+                                ? 'Restricted'
+                                : activeComparison && evaluation.tariffActive
+                                  ? 'Available'
+                                  : 'Unavailable'
+                        }
+                        description={
+                            !historicalRates
+                                ? 'Cost access is role restricted'
+                                : 'Requires an applicable activated tariff'
+                        }
+                    />
+                </div>
+                {readiness?.eligibilityReason && (
+                    <p className="rounded-lg bg-secondary p-4 text-sm">
+                        {readiness.eligibilityReason}
+                    </p>
+                )}
                 <Card className="min-w-0 rounded-[13px] shadow-none">
-                    <CardHeader>
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                            <CardTitle className="text-[17px]">
-                                <h2>Explainable recommendations</h2>
-                            </CardTitle>
-                            {evaluation.canEvaluate && (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    onClick={runEvaluation}
-                                    disabled={
-                                        evaluating || !evaluation.available
-                                    }
-                                >
-                                    {evaluating
-                                        ? 'Evaluating…'
-                                        : 'Run evaluation'}
-                                </Button>
-                            )}
-                        </div>
+                    <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+                        <CardTitle>
+                            <h2 className="text-[17px]">
+                                Current Recommendations
+                            </h2>
+                        </CardTitle>
+                        {evaluation.canEvaluate && (
+                            <Button
+                                size="sm"
+                                onClick={runEvaluation}
+                                disabled={
+                                    evaluating ||
+                                    !evaluation.available ||
+                                    !activeComparison
+                                }
+                            >
+                                {evaluating ? 'Evaluating…' : 'Run evaluation'}
+                            </Button>
+                        )}
                     </CardHeader>
                     <CardContent>
-                        {!evaluation.available && (
-                            <p className="mb-3 text-sm">{evaluation.reason}</p>
-                        )}
                         {errors?.evaluation && (
                             <p
                                 role="alert"
@@ -534,143 +883,210 @@ export default function DecisionSupport() {
                                 {errors.evaluation}
                             </p>
                         )}
-                        {recommendations.data.length === 0 ? (
-                            evaluation.available && (
-                                <p className="text-sm">
-                                    No evaluated recommendations for this
-                                    building.
-                                    {evaluation.canEvaluate &&
-                                        ' Run evaluation to check the activated rules.'}
-                                </p>
-                            )
+                        {currentRecommendations.length ? (
+                            <RecommendationTable
+                                items={currentRecommendations}
+                                onView={setSelected}
+                            />
                         ) : (
-                            <div
-                                className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-ring"
-                                role="region"
-                                aria-label="Recommendation review table"
-                                tabIndex={0}
-                            >
-                                <table className="w-full min-w-[780px] text-left text-xs">
-                                    <thead className="bg-secondary text-[11px] text-primary">
-                                        <tr>
-                                            {[
-                                                'Rule / topic',
-                                                'Priority',
-                                                'Evidence',
-                                                'Decision / review',
-                                            ].map((title) => (
-                                                <th
-                                                    key={title}
-                                                    className="px-3 py-3 font-semibold"
-                                                >
-                                                    {title}
-                                                </th>
-                                            ))}
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {recommendations.data.map((item) => (
-                                            <tr
-                                                key={item.id}
-                                                className="border-b align-top"
-                                            >
-                                                <td className="w-1/5 px-3 py-4">
-                                                    <Badge variant="secondary">
-                                                        {item.ruleCode}
-                                                    </Badge>
-                                                    <p className="mt-2 font-semibold">
-                                                        {item.title}
-                                                    </p>
-                                                    <p className="mt-1 text-muted-foreground">
-                                                        {item.subjectKey ===
-                                                        'building'
-                                                            ? 'Building'
-                                                            : item.subjectKey
-                                                                  .replace(
-                                                                      'meter:',
-                                                                      'Meter #',
-                                                                  )
-                                                                  .replace(
-                                                                      'catalogue:',
-                                                                      'Catalogue ',
-                                                                  )}{' '}
-                                                        ·{' '}
-                                                        {item.targetMonth.slice(
-                                                            0,
-                                                            7,
-                                                        )}
-                                                    </p>
-                                                </td>
-                                                <td className="px-3 py-4 capitalize">
-                                                    {item.priority ??
-                                                        'Not assessed'}
-                                                </td>
-                                                <td className="max-w-md px-3 py-4">
-                                                    {item.sourceCurrent ? (
-                                                        <>
-                                                            {!item.policyCurrent && (
-                                                                <p className="font-semibold">
-                                                                    Historical
-                                                                    evidence ·
-                                                                    not current
-                                                                    advice
-                                                                </p>
-                                                            )}
-                                                            <p>
-                                                                {item.message}
-                                                            </p>
-                                                            <div className="mt-2">
-                                                                <EvidenceValues
-                                                                    value={
-                                                                        item.evidence
-                                                                    }
-                                                                />
-                                                            </div>
-                                                        </>
-                                                    ) : (
-                                                        <p className="text-muted-foreground">
-                                                            Source superseded.
-                                                            Historical evidence
-                                                            is retained,
-                                                            excluded from
-                                                            current advice.
-                                                        </p>
-                                                    )}
-                                                </td>
-                                                <td className="px-3 py-4">
-                                                    <RecommendationReview
-                                                        key={`${item.id}-${item.version}`}
-                                                        item={item}
-                                                        owners={owners}
-                                                        today={today}
-                                                    />
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
-                        {(recommendations.prev_page_url ||
-                            recommendations.next_page_url) && (
-                            <nav
-                                aria-label="Recommendations pages"
-                                className="mt-4 flex gap-4 text-xs"
-                            >
-                                {recommendations.prev_page_url && (
-                                    <Link href={recommendations.prev_page_url}>
-                                        Previous
-                                    </Link>
-                                )}
-                                {recommendations.next_page_url && (
-                                    <Link href={recommendations.next_page_url}>
-                                        Next
-                                    </Link>
-                                )}
-                            </nav>
+                            <p className="text-sm text-muted-foreground">
+                                {!evaluation.available
+                                    ? evaluation.reason
+                                    : 'No current recommendations for this building and forecast month.'}{' '}
+                                Historical records remain available below.
+                            </p>
                         )}
                     </CardContent>
                 </Card>
+                <Card className="min-w-0 rounded-[13px] shadow-none">
+                    <CardHeader>
+                        <CardTitle>
+                            <h2 className="text-[17px]">
+                                Monthly Recommendation History
+                            </h2>
+                        </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <p className="mb-4 text-sm text-muted-foreground">
+                            Recorded recommendations for{' '}
+                            {buildings.find(
+                                (item) => item.code === selectedBuildingCode,
+                            )?.name ?? 'the selected building'}
+                            , including original decisions and action status.
+                        </p>
+                        <form
+                            key={`${selectedBuildingCode}-${historyFilters.month}-${historyFilters.search}`}
+                            className="mb-5 flex flex-wrap items-end gap-3"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                applyHistory(historySearch, historyMonth);
+                            }}
+                        >
+                            <div className="min-w-0 flex-1 basis-full space-y-1.5 sm:basis-64">
+                                <Label htmlFor="history-search">
+                                    Search rule, recommendation or decision
+                                </Label>
+                                <Input
+                                    id="history-search"
+                                    maxLength={120}
+                                    value={historySearch}
+                                    onChange={(event) =>
+                                        setHistorySearch(event.target.value)
+                                    }
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label
+                                    className="block"
+                                    htmlFor="history-month"
+                                >
+                                    Forecast month
+                                </Label>
+                                <select
+                                    id="history-month"
+                                    className="h-9 rounded-md border bg-card px-3 text-sm"
+                                    value={historyMonth}
+                                    onChange={(event) =>
+                                        setHistoryMonth(event.target.value)
+                                    }
+                                >
+                                    <option value="">All months</option>
+                                    {forecastMonths.map((month) => (
+                                        <option key={month} value={month}>
+                                            {formatMonth(month)}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <Button type="submit">Apply</Button>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => {
+                                    setHistorySearch('');
+                                    setHistoryMonth('');
+                                    applyHistory('', '');
+                                }}
+                            >
+                                Reset
+                            </Button>
+                        </form>
+                        {recommendations.data.length ? (
+                            <RecommendationTable
+                                items={recommendations.data}
+                                history
+                                onView={setSelected}
+                            />
+                        ) : (
+                            <p className="py-5 text-sm text-muted-foreground">
+                                No recorded recommendations match these filters.
+                            </p>
+                        )}
+                        <TablePager
+                            label="Recommendation history pages"
+                            noun="records"
+                            total={recommendations.total}
+                            page={recommendations.current_page}
+                            onPageChange={(page) =>
+                                router.get(
+                                    DecisionSupportController.index.url(),
+                                    {
+                                        ...query,
+                                        month: selectedForecastMonth,
+                                        history_month: historyFilters.month,
+                                        search: historyFilters.search,
+                                        page,
+                                    },
+                                    { preserveScroll: true },
+                                )
+                            }
+                        />
+                    </CardContent>
+                </Card>
+                <Dialog
+                    open={selected !== null}
+                    onOpenChange={(open) => {
+                        if (!open) setSelected(null);
+                    }}
+                >
+                    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
+                        <DialogHeader>
+                            <DialogTitle>
+                                {selected?.ruleCode}: {selected?.title}
+                            </DialogTitle>
+                            <DialogDescription>
+                                {selected
+                                    ? `${formatMonth(selected.targetMonth)} · ${selected.subjectKey} · recorded run #${selected.forecastId}`
+                                    : 'Recorded evidence'}
+                            </DialogDescription>
+                        </DialogHeader>
+                        {selected && (
+                            <div className="space-y-4 text-sm">
+                                {(!selected.sourceCurrent ||
+                                    !selected.policyCurrent) && (
+                                    <p className="rounded-lg bg-secondary p-3">
+                                        Historical evidence — not current
+                                        advice.{' '}
+                                        {selected.sourceCurrent
+                                            ? 'Policy is no longer current.'
+                                            : 'Source is superseded or historical.'}
+                                    </p>
+                                )}
+                                <p>{selected.storedMessage}</p>
+                                <p>
+                                    Recorded priority:{' '}
+                                    <span className="capitalize">
+                                        {selected.recordedPriority ??
+                                            'Not recorded'}
+                                    </span>
+                                </p>
+                                <section aria-label="Original numerical evidence">
+                                    <h3 className="mb-2 font-semibold">
+                                        Original evidence
+                                    </h3>
+                                    <EvidenceValues
+                                        value={selected.storedEvidence}
+                                    />
+                                </section>
+                                {selected.subjectSnapshot && (
+                                    <details>
+                                        <summary className="cursor-pointer font-semibold">
+                                            Original subject
+                                        </summary>
+                                        <EvidenceValues
+                                            value={selected.subjectSnapshot}
+                                        />
+                                    </details>
+                                )}
+                                <RecommendationReview
+                                    key={`${selected.id}-${selected.version}`}
+                                    item={selected}
+                                    owners={owners}
+                                    today={today}
+                                />
+                                {selected.history.map((entry) => (
+                                    <details key={entry.id}>
+                                        <summary className="cursor-pointer">
+                                            Decision #{entry.id} · original
+                                            evidence snapshot
+                                        </summary>
+                                        <EvidenceValues
+                                            value={entry.source_snapshot}
+                                        />
+                                    </details>
+                                ))}
+                            </div>
+                        )}
+                        <DialogFooter>
+                            <Button
+                                variant="outline"
+                                onClick={() => setSelected(null)}
+                            >
+                                Close
+                            </Button>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
                 <nav
                     aria-label="Follow-up and tools"
                     className="flex flex-wrap items-center gap-3"
@@ -684,27 +1100,6 @@ export default function DecisionSupport() {
                             </Link>
                         </Button>
                     )}
-                    {exploratoryHistory && (
-                        <Button asChild variant="outline">
-                            <Link href={detailLink('usage')}>
-                                Explore Usage
-                            </Link>
-                        </Button>
-                    )}
-                    {conservationCatalogue && (
-                        <Button asChild variant="outline">
-                            <Link href={detailLink('catalogue')}>
-                                Conservation catalogue
-                            </Link>
-                        </Button>
-                    )}
-                    {historicalRates && (
-                        <Button asChild variant="outline">
-                            <Link href={detailLink('rates')}>
-                                Historical billing rates
-                            </Link>
-                        </Button>
-                    )}
                     {modules.includes('solar_scenarios') && (
                         <Button asChild variant="outline">
                             <Link
@@ -715,7 +1110,7 @@ export default function DecisionSupport() {
                         </Button>
                     )}
                 </nav>
-                {(dssAccess.configuration || dssAccess.billingEvidence) && (
+                {
                     <details className="text-sm">
                         <summary className="cursor-pointer font-semibold text-primary">
                             Advanced workflows
@@ -724,6 +1119,27 @@ export default function DecisionSupport() {
                             aria-label="Advanced workflows"
                             className="mt-3 flex flex-wrap gap-4 text-primary underline"
                         >
+                            {exploratoryHistory && (
+                                <Button asChild variant="outline">
+                                    <Link href={detailLink('usage')}>
+                                        Explore Usage
+                                    </Link>
+                                </Button>
+                            )}
+                            {conservationCatalogue && (
+                                <Button asChild variant="outline">
+                                    <Link href={detailLink('catalogue')}>
+                                        Conservation catalogue
+                                    </Link>
+                                </Button>
+                            )}
+                            {historicalRates && (
+                                <Button asChild variant="outline">
+                                    <Link href={detailLink('rates')}>
+                                        Historical billing rates
+                                    </Link>
+                                </Button>
+                            )}
                             {dssAccess.billingEvidence && (
                                 <Link
                                     href={BillingEvidenceController.index({
@@ -743,8 +1159,14 @@ export default function DecisionSupport() {
                                 </Link>
                             )}
                         </nav>
+                        <div className="mt-4">
+                            <DecisionSupportInformation
+                                comparison={comparison}
+                                readiness={readiness}
+                            />
+                        </div>
                     </details>
-                )}
+                }
                 <EnergyFooter />
             </div>
         </>

@@ -32,6 +32,7 @@ class SecurityBoundaryTest extends TestCase
             ['PATCH', '/buildings/1'], ['DELETE', '/buildings/1'],
             ['PATCH', '/meters/1'], ['DELETE', '/meters/1'],
             ['POST', '/data-management/import'], ['POST', '/monthly-records'],
+            ['POST', '/monthly-records/1/reject'], ['DELETE', '/monthly-records/1'],
             ['POST', '/monthly-records/1/verify'], ['PATCH', '/monthly-records/1/correct'],
             ['POST', '/preprocessing/build'], ['POST', '/preprocessing/weather'],
             ['POST', '/forecasting/issue'], ['POST', '/forecasting/reconcile'],
@@ -53,7 +54,7 @@ class SecurityBoundaryTest extends TestCase
         }
         // Positive control: a genuine token reaches the intended authorization
         // and validation path, so the failures above are not an unreachable app.
-        $this->from('/buildings-meters')->post('/buildings', ['_token' => $token, 'name' => 'Synthetic CSRF check', 'code' => 'CSRF_CHECK'])
+        $this->from('/buildings-meters')->post('/buildings', ['_token' => $token, 'floor_area_m2' => 100, 'name' => 'Synthetic CSRF check', 'code' => 'CSRF_CHECK'])
             ->assertRedirect('/buildings-meters');
         $this->assertDatabaseHas('buildings', ['code' => 'CSRF_CHECK']);
         $this->assertNull(config('recommendations.policy_fingerprint'));

@@ -33,16 +33,44 @@ const fields = [
     { key: 'power_factor', label: 'Power factor', step: '0.0001' },
 ] as const;
 
+const revisionFields: Record<string, string> = {
+    month: 'Billing month',
+    kwh: 'Energy kWh',
+    billed_demand_kw: 'Billed demand kW',
+    cost_php: 'Cost PHP',
+    power_factor: 'Power factor',
+    notes: 'Notes',
+    verification_status: 'Status',
+};
+
+function changedFields(revision: Revision) {
+    return Object.keys(revisionFields).filter((field) => {
+        const before = revision.before[field];
+        const after = revision.after[field];
+        if (before != null && after != null) {
+            if (fields.some((item) => item.key === field))
+                return Number(before) !== Number(after);
+            if (field === 'month')
+                return (
+                    String(before).slice(0, 10) !== String(after).slice(0, 10)
+                );
+        }
+        return (before ?? '') !== (after ?? '');
+    });
+}
+
 export function MonthlyRecordActions({ record }: { record: MonthlyRecordRow }) {
-    const [mode, setMode] = useState<'verify' | 'correct' | 'history' | null>(
-        null,
-    );
+    const [mode, setMode] = useState<
+        'verify' | 'correct' | 'history' | 'remove' | null
+    >(null);
     const [history, setHistory] = useState<History | null>(null);
     const [historyError, setHistoryError] = useState('');
     const verification = useForm({
         version: record.version,
         confirmed_against_bill: false,
     });
+    const rejection = useForm({ version: record.version, reason: '' });
+    const removal = useForm({ version: record.version });
     const correction = useForm({
         month: record.month,
         version: record.version,
@@ -53,6 +81,12 @@ export function MonthlyRecordActions({ record }: { record: MonthlyRecordRow }) {
         notes: record.notes ?? '',
         reason: '',
     });
+
+    const busy =
+        verification.processing ||
+        correction.processing ||
+        rejection.processing ||
+        removal.processing;
 
     const loadHistory = async (url: string) => {
         setHistory(null);
@@ -72,9 +106,13 @@ export function MonthlyRecordActions({ record }: { record: MonthlyRecordRow }) {
         }
     };
 
-    const open = (nextMode: 'verify' | 'correct' | 'history') => {
+    const open = (nextMode: 'verify' | 'correct' | 'history' | 'remove') => {
         verification.clearErrors();
         correction.clearErrors();
+        rejection.clearErrors();
+        removal.clearErrors();
+        rejection.setData({ version: record.version, reason: '' });
+        removal.setData({ version: record.version });
         verification.setData({
             version: record.version,
             confirmed_against_bill: false,
@@ -108,7 +146,7 @@ export function MonthlyRecordActions({ record }: { record: MonthlyRecordRow }) {
                         }
                         onClick={() => open('verify')}
                     >
-                        Review &amp; verify
+                        Review
                     </Button>
                 )}
                 {record.canCorrect && (
@@ -118,43 +156,77 @@ export function MonthlyRecordActions({ record }: { record: MonthlyRecordRow }) {
                             variant="outline"
                             onClick={() => open('correct')}
                         >
-                            Correct
+                            Edit
                         </Button>
                         <Button
                             size="sm"
                             variant="outline"
                             onClick={() => open('history')}
                         >
-                            History
+                            View
                         </Button>
                     </>
+                )}
+                {record.canRemove && (
+                    <Button
+                        size="sm"
+                        variant="destructive"
+                        onClick={() => open('remove')}
+                    >
+                        Remove
+                    </Button>
                 )}
             </div>
             <Dialog
                 open={mode !== null}
                 onOpenChange={(value) => {
-                    if (
-                        !value &&
-                        !verification.processing &&
-                        !correction.processing
-                    )
-                        setMode(null);
+                    if (!value && !busy) setMode(null);
                 }}
             >
                 <DialogContent className="max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle>
                             {mode === 'verify'
-                                ? 'Verify monthly record'
+                                ? 'Review monthly record'
                                 : mode === 'correct'
-                                  ? 'Record a correction'
-                                  : 'Correction history'}
+                                  ? 'Edit monthly record'
+                                  : mode === 'remove'
+                                    ? 'Remove rejected record'
+                                    : 'Billing record details'}
                         </DialogTitle>
                         <DialogDescription>
                             {record.month.slice(0, 7)} · {record.meterLabel}.
                             Compare values with the original billing statement.
                         </DialogDescription>
                     </DialogHeader>
+                    {(mode === 'verify' || mode === 'history') && (
+                        <dl className="grid grid-cols-2 gap-2 text-sm">
+                            <dt>Billing month</dt>
+                            <dd>{record.month.slice(0, 7)}</dd>
+                            <dt>Status</dt>
+                            <dd className="capitalize">
+                                {record.verificationStatus}
+                            </dd>
+                            {fields.map((field) => (
+                                <div key={field.key} className="contents">
+                                    <dt>{field.label}</dt>
+                                    <dd>
+                                        {{
+                                            kwh: record.kwh,
+                                            billed_demand_kw:
+                                                record.billedDemandKw,
+                                            cost_php: record.costPhp,
+                                            power_factor: record.powerFactor,
+                                        }[field.key] ?? 'Not provided'}
+                                    </dd>
+                                </div>
+                            ))}
+                            <dt>Notes</dt>
+                            <dd className="min-w-0 break-words">
+                                {record.notes ?? 'None'}
+                            </dd>
+                        </dl>
+                    )}
                     {mode === 'verify' && (
                         <form
                             id={`verify-${record.id}`}
@@ -177,22 +249,6 @@ export function MonthlyRecordActions({ record }: { record: MonthlyRecordRow }) {
                                 );
                             }}
                         >
-                            <dl className="grid grid-cols-2 gap-2 text-sm">
-                                <dt>Energy kWh</dt>
-                                <dd>{record.kwh}</dd>
-                                <dt>Billed demand kW</dt>
-                                <dd>
-                                    {record.billedDemandKw ?? 'Not provided'}
-                                </dd>
-                                <dt>Cost PHP</dt>
-                                <dd>{record.costPhp ?? 'Not provided'}</dd>
-                                <dt>Power factor</dt>
-                                <dd>{record.powerFactor ?? 'Not provided'}</dd>
-                                <dt>Notes</dt>
-                                <dd className="break-words">
-                                    {record.notes ?? 'None'}
-                                </dd>
-                            </dl>
                             <div className="flex items-start gap-2">
                                 <Checkbox
                                     id={`confirmed-${record.id}`}
@@ -212,6 +268,32 @@ export function MonthlyRecordActions({ record }: { record: MonthlyRecordRow }) {
                                 </Label>
                             </div>
                             <Errors errors={verification.errors} />
+                            {record.canReject && (
+                                <div className="space-y-1.5 border-t pt-4">
+                                    <Label
+                                        htmlFor={`reject-reason-${record.id}`}
+                                    >
+                                        Reason for rejection
+                                    </Label>
+                                    <Input
+                                        id={`reject-reason-${record.id}`}
+                                        maxLength={2000}
+                                        value={rejection.data.reason}
+                                        onChange={(event) =>
+                                            rejection.setData(
+                                                'reason',
+                                                event.target.value,
+                                            )
+                                        }
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        Required when rejecting. A rejected
+                                        record can be edited or removed from
+                                        active lists.
+                                    </p>
+                                    <Errors errors={rejection.errors} />
+                                </div>
+                            )}
                         </form>
                     )}
                     {mode === 'correct' && (
@@ -302,7 +384,7 @@ export function MonthlyRecordActions({ record }: { record: MonthlyRecordRow }) {
                                 }
                             />
                             <Label htmlFor={`reason-${record.id}`}>
-                                Reason for correction
+                                Reason for edit
                             </Label>
                             <Input
                                 id={`reason-${record.id}`}
@@ -321,18 +403,22 @@ export function MonthlyRecordActions({ record }: { record: MonthlyRecordRow }) {
                     )}
                     {mode === 'history' && (
                         <div className="space-y-3">
+                            <h3 className="font-semibold">
+                                Edit and review history
+                            </h3>
                             {historyError ? (
                                 <InputError
                                     role="alert"
                                     message={historyError}
                                 />
                             ) : !history ? (
-                                <p role="status">Loading correction history…</p>
+                                <p role="status">Loading history…</p>
                             ) : (
                                 <>
                                     {history.data.length === 0 && (
                                         <p className="text-sm text-muted-foreground">
-                                            No recorded corrections.
+                                            No records. No edits or rejections
+                                            have been recorded.
                                         </p>
                                     )}
                                     {history.data.map((revision) => (
@@ -341,7 +427,7 @@ export function MonthlyRecordActions({ record }: { record: MonthlyRecordRow }) {
                                             className="rounded-lg border p-3 text-xs"
                                         >
                                             <p className="font-semibold">
-                                                {revision.reason}
+                                                Reason: {revision.reason}
                                             </p>
                                             <p className="my-2 text-muted-foreground">
                                                 {new Date(
@@ -352,37 +438,45 @@ export function MonthlyRecordActions({ record }: { record: MonthlyRecordRow }) {
                                                     'removed user'}
                                             </p>
                                             <dl className="space-y-1">
-                                                {[
-                                                    'kwh',
-                                                    'billed_demand_kw',
-                                                    'cost_php',
-                                                    'power_factor',
-                                                    'notes',
-                                                    'verification_status',
-                                                    'month',
-                                                ].map((field) => (
-                                                    <div
-                                                        key={field}
-                                                        className="break-words"
-                                                    >
-                                                        <dt className="inline font-semibold">
-                                                            {field}:{' '}
-                                                        </dt>
-                                                        <dd className="inline">
-                                                            {String(
-                                                                revision.before[
-                                                                    field
-                                                                ] ?? '—',
-                                                            )}{' '}
-                                                            →{' '}
-                                                            {String(
-                                                                revision.after[
-                                                                    field
-                                                                ] ?? '—',
-                                                            )}
-                                                        </dd>
-                                                    </div>
-                                                ))}
+                                                {changedFields(revision)
+                                                    .length === 0 && (
+                                                    <p>
+                                                        No billing values
+                                                        changed.
+                                                    </p>
+                                                )}
+                                                {changedFields(revision).map(
+                                                    (field) => (
+                                                        <div
+                                                            key={field}
+                                                            className="break-words"
+                                                        >
+                                                            <dt className="inline font-semibold">
+                                                                {
+                                                                    revisionFields[
+                                                                        field
+                                                                    ]
+                                                                }
+                                                                :{' '}
+                                                            </dt>
+                                                            <dd className="inline">
+                                                                {String(
+                                                                    revision
+                                                                        .before[
+                                                                        field
+                                                                    ] ?? '—',
+                                                                )}{' '}
+                                                                →{' '}
+                                                                {String(
+                                                                    revision
+                                                                        .after[
+                                                                        field
+                                                                    ] ?? '—',
+                                                                )}
+                                                            </dd>
+                                                        </div>
+                                                    ),
+                                                )}
                                             </dl>
                                         </article>
                                     ))}
@@ -395,42 +489,98 @@ export function MonthlyRecordActions({ record }: { record: MonthlyRecordRow }) {
                                                 )
                                             }
                                         >
-                                            Older corrections
+                                            Older history
                                         </Button>
                                     )}
                                 </>
                             )}
                         </div>
                     )}
+                    {mode === 'remove' && (
+                        <div className="space-y-3">
+                            <p className="text-sm">
+                                Remove this rejected record from active lists?
+                                Its billing details, reasons and history will be
+                                retained for audit.
+                            </p>
+                            <Errors errors={removal.errors} />
+                        </div>
+                    )}
                     <DialogFooter>
                         <Button
                             variant="outline"
-                            disabled={
-                                verification.processing || correction.processing
-                            }
+                            disabled={busy}
                             onClick={() => setMode(null)}
                         >
                             Close
                         </Button>
+                        {mode === 'verify' && record.canReject && (
+                            <Button
+                                variant="destructive"
+                                disabled={busy || !rejection.data.reason.trim()}
+                                onClick={() =>
+                                    rejection.post(
+                                        VerificationController.reject.url(
+                                            record.id,
+                                        ),
+                                        {
+                                            preserveScroll: true,
+                                            onSuccess: () => {
+                                                setMode(null);
+                                                toast.success(
+                                                    'Monthly record rejected.',
+                                                );
+                                            },
+                                        },
+                                    )
+                                }
+                            >
+                                Reject
+                            </Button>
+                        )}
+                        {mode === 'remove' && (
+                            <Button
+                                variant="destructive"
+                                disabled={busy}
+                                onClick={() =>
+                                    removal.delete(
+                                        VerificationController.destroy.url(
+                                            record.id,
+                                        ),
+                                        {
+                                            preserveScroll: true,
+                                            onSuccess: () => {
+                                                setMode(null);
+                                                toast.success(
+                                                    'Rejected record removed from active lists.',
+                                                );
+                                            },
+                                        },
+                                    )
+                                }
+                            >
+                                Remove
+                            </Button>
+                        )}
                         {mode === 'verify' && (
                             <Button
                                 type="submit"
                                 form={`verify-${record.id}`}
                                 disabled={
                                     !verification.data.confirmed_against_bill ||
-                                    verification.processing
+                                    busy
                                 }
                             >
-                                Confirm verification
+                                Confirm
                             </Button>
                         )}
                         {mode === 'correct' && (
                             <Button
                                 type="submit"
                                 form={`correct-${record.id}`}
-                                disabled={correction.processing}
+                                disabled={busy}
                             >
-                                Save correction
+                                Save changes
                             </Button>
                         )}
                     </DialogFooter>
