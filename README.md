@@ -6,6 +6,8 @@ Decision Support System for Quezon City Hall buildings: verified electricity ana
 
 **Status (2026-11-19): P9 scoped technical audit verified; operational/human acceptance pending.** Registry/intake/independent verification, NASA POWER/versioned analytics, Linear/baseline forecasting, account management, reviewed DSS evaluation/decision/actions, scenarios, scoped PDF/Excel reports, in-app notifications, Admin System Health and read-only System Settings are implemented and tested. Empty DSS activations, future tariff/budget/target and delivery gates remain intact. Local technical checks do not authorize real billing use or production deployment. See `docs/IMPLEMENTATION_PROGRESS.md`, `docs/P9_VERIFICATION.md` and `docs/AI_HANDOFF.md` for exact evidence and acceptance gates.
 
+**2026-12-10 addition:** Budget Planning's minimum read-only module is implemented and regression/browser verified. It uses existing current forecasts and exact decimal estimates with a separate explicitly authorized planning tariff; the deployment authorization list ships empty. See `docs/ML_AND_DSS_RULES.md` §5.12 and `docs/AI_HANDOFF.md`. This does not activate operational DSS policies or establish production acceptance.
+
 ## Technology Stack
 
 - Laravel 13 + Inertia 3

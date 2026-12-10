@@ -1,3 +1,4 @@
+import BudgetPlanningController from '@/actions/App/Http/Controllers/BudgetPlanningController';
 import { Link, usePage } from '@inertiajs/react';
 import {
     BarChart3,
@@ -142,9 +143,8 @@ const navGroups: NavGroup[] = [
             },
             {
                 title: 'Budget Planning',
-                href: null,
+                href: BudgetPlanningController.index(),
                 icon: PhilippinePeso,
-                disabled: true,
                 roles: BUDGET_VIEWERS,
             },
         ],

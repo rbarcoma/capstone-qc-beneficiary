@@ -67,6 +67,8 @@ Notes:
 4. **Account references:** Meralco account numbers visible only to authorized roles (Admin, Energy Manager) — proposal §9.1: "Restrict viewing of account numbers to authorized roles".
 5. **Audit:** every permission-denied action of interest is logged (proposal §12.2 extends audit to corrections and decisions).
 
+**Budget Planning (2026-12-10, Existing and verified):** `budget_planning` role baseline now permits Admin/Energy Manager/Budget Officer/Viewer; existing per-account module restrictions still deny access. Facilities denied even when assigned the selected building. Auth/role middleware, route-to-module mapping, fresh usable actor checks and building policy guard the GET and read service. The module is read-only/private/no-store. Permission to view does not imply Forecasting/DSS/configuration/billing-evidence workspace access or authority to issue/approve/activate anything. Existing Admin/EM independent review and Budget-only tariff-source confirmation are reused unchanged. Explicit tariff-use permission is a separate deployment pin (ML/DSS §5.12), not a new UI role capability. Default authorization list is empty.
+
 ## 4. Data-privacy constraints (proposal §12)
 
 - User accounts contain personal data → **Data Privacy Act of 2012 (RA 10173)**; collect only what is needed; DPO review required before go-live (**Blocked / requires approval**).

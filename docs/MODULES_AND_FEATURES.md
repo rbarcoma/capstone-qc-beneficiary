@@ -110,11 +110,13 @@
 - **Depends on:** current M8 forecast; M10 rule generation is independently blocked.
 
 ### M12. Budget Planning
-- **Status:** Proposed (budget view: forecast kWh × tariff → estimated cost + range) — proposal §10.5.
-- **Historical prerequisite:** R1 historical effective-rate analytics now verified in M10, not activation of this module or approval of future prices. Historical bill ratios never automatically populate tariff settings.
-- **Users:** Budget Officer, Energy Manager, Admin, Viewer (view).
-- **Open item:** tariff source + budget cycle (proposal Table 20 #5). **Blocked on that decision** for real cost outputs.
-- **Depends on:** M8.
+- **Status:** **Existing and verified minimum read-only module (2026-12-10)** — current eligible next-month forecast, exact stored decimal kWh/bounds × authorized tariff, half-up PHP estimates and range, authorized building selector, About and View Details dialogs, responsive shared cards/navigation.
+- **Users:** Admin, Energy Manager, Budget Officer and Viewer, subject to account/module/building controls; Facilities denied. No permission to issue forecasts or manage tariffs is granted by this module.
+- **Authorization:** separate deployment-managed `budget_planning.authorizations` pins a building, effective month window, external authority/reference/time and independently reviewed tariff id/version/hash. Defaults empty. Database approval alone never authorizes budget use; newer draft/revocation/stale scope/tamper/ambiguity withdraw outputs. ML/DSS §5.12 defines the contract.
+- **Inputs:** current issued forecast and empirical bounds, exact reviewed PHP/kWh tariff, source/charge scope/effective months. Historical bill ratios never automatically populate tariffs; actual `cost_php` remains unchanged. No new schema.
+- **Boundaries:** empirical range is not calibrated confidence; no annual budgets, allocations, overspending warnings, demand-charge assumptions, new reports, scenario calculations or DSS activation. Reports/Solar existing unavailable monetary states remain independently scoped.
+- **Remaining approval:** actual building-specific tariff source/rate/basis/effective dates plus recorded authorization for budget use and controlled deployment. Institutional fiscal cycles and operational policies are not established by this monthly view.
+- **Depends on:** current M8 forecast and existing reviewed configuration records; does not depend on an activated DSS recommendation rule.
 
 ### M13. Action Tracker
 - **Status:** **Existing and verified P7 creation + P8 minimal tracker/lifecycle**: scoped building/status filters, real counts, source/owner/due date, human-reported outcomes, paginated history, EM-only Open→Open follow-up / Open→Completed, version/locks/acceptance-ledger guards and atomic history/audit. Completed history final; source/assignment/title fixed. Facilities inherit assigned-building/non-cost recommendation visibility; other roles (including owners/Admin) read-only. This conservative working convention follows proposal Table13/Table14 step8; delegated writes/reopen/reassignment/extra states/overdue policy remain unspecified extensions. No automatic savings/procurement conclusion.

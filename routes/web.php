@@ -4,6 +4,7 @@ use App\Http\Controllers\ActionTrackerController;
 use App\Http\Controllers\AnalyticsController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\BillingEvidenceController;
+use App\Http\Controllers\BudgetPlanningController;
 use App\Http\Controllers\BuildingsController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DataManagementController;
@@ -28,6 +29,7 @@ Route::middleware(['auth'])->group(function () {
     Route::put('account/password-setup', [TemporaryPasswordController::class, 'update'])->middleware('throttle:6,1')->name('password.setup.update');
     Route::get('notifications', [NotificationController::class, 'index'])->name('notifications');
     Route::post('notifications/read', [NotificationController::class, 'markRead'])->middleware(['role:energy_manager,budget_officer', 'throttle:30,1'])->name('notifications.read');
+    Route::get('budget-planning', [BudgetPlanningController::class, 'index'])->middleware('role:admin,energy_manager,budget_officer,viewer')->name('budget-planning');
     Route::get('reports', [ReportController::class, 'index'])->name('reports');
     Route::post('reports/{building}/{type}', [ReportController::class, 'download'])->whereIn('type', ['summary', 'billing', 'evidence'])->middleware('throttle:10,1')->name('reports.download');
     Route::get('action-tracker', [ActionTrackerController::class, 'index'])->name('action-tracker');

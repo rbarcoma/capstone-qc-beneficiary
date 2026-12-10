@@ -15,6 +15,8 @@
 
 **Usage rules:** run Figwright's `ping` before any design read; read ONE selected frame per task with `get_design_context`; never assume a Figma button has a backend; never redesign verified screens without documented reason.
 
+**Budget Planning reference and implementation (2026-12-09–10):** Figwright ping connected to Untitled/Page1; selected only Budget Officer issued-forecast frame `2024:9592` (1440×1003, full125-node context + screenshot). Existing Inter/navy/secondary palette, white bordered rounded cards and shell were reused through the current shadcn components. Plugin0.7.0/server0.8.1 skew limits read certification; the follow-up motion read timed out, so no motion verification is claimed. No Figma writes. User-approved minimum scope supersedes prototype CSV export, separate demand-charge detail, demo badges/values/roles, and obsolete proposed-range labels. The implemented page has building/current-month context, four icon summary cards, one availability message, About and View Details dialogs with stored tariff/provenance. Empirical bounds are labeled without confidence claims. A confirmed320px model-hash wrapping issue was fixed with zero-minimum grid columns and wrapping. Browser verification/results are in the December10 progress entry.
+
 ## 2. Verified frames
 
 ### 2.1 Dashboard — `HTML EXACT / Admin / Dashboard`
@@ -191,7 +193,7 @@ The table tracks verified screens and remaining role sections. Any unread frame 
 
 | Section / role | Frames | Status |
 | --- | --- | --- |
-| Admin | Dashboard `2024:3`, Users & Access `2024:2179`, Buildings & Meters `2024:176`, Data Management `2024:316`, Verification Queue `2024:481`, Preprocessing `2024:607`, Analytics `2024:776`, Comparison `2024:938`, Forecasting `2024:1073`/`2024:3230`, Model Evaluation `2024:1181`, Decision Support `2024:1332`, Solar `2024:1584`, Audit Logs `2024:2356`, Action Tracker `2024:1465`, Reports `2024:1870`, Notifications `2024:2020`, System Health `2024:2653`, Settings `2024:2495` verified; tariff-dependent Budget Planning remains gated | Unblocked listed screens verified |
+| Admin | Dashboard `2024:3`, Users & Access `2024:2179`, Buildings & Meters `2024:176`, Data Management `2024:316`, Verification Queue `2024:481`, Preprocessing `2024:607`, Analytics `2024:776`, Comparison `2024:938`, Forecasting `2024:1073`/`2024:3230`, Model Evaluation `2024:1181`, Decision Support `2024:1332`, Solar `2024:1584`, Audit Logs `2024:2356`, Action Tracker `2024:1465`, Reports `2024:1870`, Notifications `2024:2020`, System Health `2024:2653`, Settings `2024:2495` verified; Budget Planning minimum read-only module implemented; actual tariff authorization remains gated | Unblocked listed screens verified |
 | Energy Manager | Unknown | Pending inspection |
 | Facilities Personnel | Buildings & Meters `2024:7413` verified (§2.4); other screens pending | Partially verified |
 | Budget Officer | Unknown | Pending inspection |

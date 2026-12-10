@@ -53,6 +53,8 @@ Migrations through `000016` are additive and applied. P6 forecast persistence, P
 
 **P8 audit viewer (Existing and verified):** reads the retained `audit_logs` table without a schema change. `actor_id` is nullable (system event or deleted actor); current account identity is not historical role attribution. Viewer list projects only IDs/event/time/actor/references; snapshots/reason are Admin-only on-demand details. No retention/delete/edit endpoint is introduced.
 
+**Budget Planning (2026-12-10):** no migration or new table. Read-only calculations reuse `forecasts` decimal casts and the exact reviewed `dss_configurations` tariff version. Runtime budget-use permission lives in deployment configuration, defaults empty and is separate from database review state/DSS activation. No budget snapshots, allocations or mutable forecast records are introduced; existing configuration events preserve review history. ML/DSS §5.12 defines the contract.
+
 ## 2. Proposed schema (proposal §9, ERD Figures 9–10)
 
 Data hierarchy: **Complex → Buildings → Meters → Monthly Records** (proposal §9.1: "complex, building, meter, month").

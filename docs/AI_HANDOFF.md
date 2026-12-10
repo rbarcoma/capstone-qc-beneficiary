@@ -1,8 +1,10 @@
 # AI_HANDOFF.md
 
-**Repo:** `capstone-qc-beneficiary` · Last updated: 2026-12-09 · Read this file FIRST, every session.
+**Repo:** `capstone-qc-beneficiary` · Last updated: 2026-12-10 · Read this file FIRST, every session.
 
 ## 1. Current status
+
+- **Budget Planning (2026-12-10, Existing and verified):** approved minimum read-only module implemented with authorized Building selection, current eligible issued next-month forecast, original decimal kWh/bounds, reviewed tariff source/version/charge scope/provenance and half-up PHP central/lower/upper estimates. Separate deployment-managed building/month/id/version/hash authorizations ship empty; database approval never activates budget use or DSS. Superseded/revoked/stale/ambiguous/missing inputs withhold dependent outputs. Admin/EM/Budget/Viewer baseline with module/account/building controls; Facilities denied. No migration, normal data write, forecast/DSS/Solar/Reports behavior change or Git operation. New13 tests/189 assertions; full408 passed/3 existing skips/6963 assertions, Python7/Pint212/PHPStan0 and frontend checks/build passed. Isolated browser47 checks plus12 layout-fix follow-ups (23 total scans,0 reported axe violations/JS errors/page overflow); human accessibility incompletes remain. Normal25-table hashes match; test listener stopped; both authorization lists empty and DSS fingerprint null. See ML/DSS §5.12 and December10 progress entry.
 
 - **Final minimal DSS cleanup (2026-12-09, Existing and verified):** removed repeated forecast/readiness/cost cards from Advanced workflows while retaining the original coverage and comparison-source disclosures. Five overview cards now use a DSS-only compact presentation with responsive two/three/five-column layout; other modules retain the shared metric component's default appearance. Current Recommendations shows one server-reason empty state when policy is inactive. Main sections, filters, history, View Details, decision workflow, RBAC, audit and activation safeguards are unchanged. TypeScript/scoped lint/format/build passed; targeted DSS regressions47 passed/1304 assertions. Isolated read-only browser workflows reused existing fixtures:21 checks passed, including1440/390/320 layouts, all five roles, retained technical evidence, history controls and modal keyboard access;9 scans reported no axe violations/JS errors/page overflow. Accessibility incompletes/human acceptance remain open. Normal25-table hashes unchanged, policies inactive, temporary browser server stopped. No Git operations or backend/calculation changes.
 
@@ -66,6 +68,8 @@
 
 `AGENTS.md`, `README.md`, `docs/{PROJECT_CONTEXT, SYSTEM_ARCHITECTURE, ROLES_AND_PERMISSIONS, FIGMA_DESIGN_GUIDE, MODULES_AND_FEATURES, DATABASE_DESIGN, ML_AND_DSS_RULES, IMPLEMENTATION_PLAN, IMPLEMENTATION_PROGRESS, AI_HANDOFF}.md`, `opencode.json` (Figwright MCP).
 
+**Budget reference resolution (2026-12-10):** Figma Budget Officer frame2024:9592 includes prototype CSV export, separate demand-charge rows, synthetic values and outdated “range proposed” wording. The user's approved minimum scope takes precedence: no export/demand estimate/defaults, stored empirical bounds labeled without confidence claims, existing responsive shell and Info/Details dialogs. Full context/screenshot read, but plugin0.7.0/server0.8.1 skew and motion timeout limit Figma certification; documented in FIGMA_DESIGN_GUIDE. No silent policy or data assumption was adopted.
+
 ## 3. Completed application modules
 
 - **P1 Global UI + Dashboard (complete):** design tokens + Inter font in `resources/css/app.css`/`vite.config.ts`; branded 262px sidebar with 5 grouped nav sections (18 items, future modules disabled until their phases ship); 70px topbar with user menu; dashboard page (KPI cards, trend, routine, readiness table, notice) fed by `DashboardController` with **real empty states** at P1 completion. P3 supplies real registered-building counts/rows and P4 adds real monthly status counts. Deviations from the frame are documented in the P1 progress entry.
@@ -109,6 +113,8 @@
 - **P9 documentation reconciliation:** `MODULES_AND_FEATURES.md` required-feature summary still labeled weather ingestion and the monthly routine simply Proposed, contradicting its verified P5/P9 records. Summary now reflects verified NASA ingestion and the technical monthly-cycle subset, while explicitly retaining blocked C5/tariff/office/production steps. No capability or approval status was newly earned by this correction.
 
 ## 4. Exact next recommended task
+
+**Budget Planning implementation complete (2026-12-10):** preserve the minimum read-only module. No remaining confirmed application defect from this task. Real PHP estimates require an actually reviewed building-specific tariff plus separately recorded budget-use authority and a controlled deployment pin; keep `config/budget_planning.php` authorizations empty until explicitly authorized. Do not activate DSS, fabricate a tariff, create annual budgets or extend Reports/Solar from this task. Human/office/AT acceptance and the existing14-file aggregate formatting failure remain open. Private artifacts are in `storage/app/private/budget-planning-20261209/`; `qc-budget-qa-dec10` is stopped. Latest full-suite result408 passed/3 existing skips; the subsequent change was only mobile detail-text wrapping, rechecked by types/lint/format/build and browser.
 
 **DSS minimal cleanup complete (2026-12-09):** preserve the compact overview and disclosure-only technical evidence. No further functional work is pending from this cleanup. Existing human/office accessibility acceptance, policy/production approvals and separately scoped formatting cleanup remain the next boundaries. Current verification artifacts: `storage/app/private/dss-cleanup-20261209/`. The December8 full regression remains the latest full-suite result; December9 reran only relevant DSS regressions and frontend/browser checks.
 
@@ -159,7 +165,7 @@ No numeric tariffs/thresholds/priorities, real-data import or production approva
 | --- | --- | --- |
 | City Hall authorization to use real Meralco data (proposal Decision 1) | Importing 17-month Highrise history; any real analytics | User / City Hall — **Blocked** |
 | Treasury dataset coverage unverified (proposal Table 20 #1) | Building Comparison, dual-building forecasts | Capstone team — **Blocked** |
-| Tariff source + budget cycle (Table 20 #5) | R1 budget rule, Budget Planning | Budget Officer decision |
+| Actual tariff source/basis/effective months and budget-use authority (Table 20 #5) | Budget Planning code is verified; real cost outputs require explicit deployment pin. R1 activation and institutional fiscal budgets remain separate | Budget source confirmation, independent Admin/EM review, named deployment authorization; ML/DSS §5.12 |
 | Real account/service associations + evidence entry | Populating R1 historical analytics from actual bills | Bounded evidence-entry + Admin-only explicit association UI and configuration workspace verified 2026-11-18; still needs explicit real-mapping/import authorization. Dev tables remain empty |
 | Floor areas + operating hours (Table 20 #6) | kWh/m² analytics | Facilities |
 | DPO review of user data handling (RA 10173) | Go-live, user accounts | City Hall DPO — **Blocked** |
