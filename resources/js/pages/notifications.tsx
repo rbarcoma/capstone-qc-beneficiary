@@ -1,18 +1,43 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import {
+    Bell,
+    BellDot,
+    CheckCheck,
+    ClipboardCheck,
+    Inbox,
+    RefreshCw,
+    TrendingUp,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
 import NotificationController from '@/actions/App/Http/Controllers/NotificationController';
 import ForecastController from '@/actions/App/Http/Controllers/ForecastController';
 import VerificationController from '@/actions/App/Http/Controllers/VerificationController';
 import {
-    EnergyFooter,
-    EnergyHeader,
-    EnergyMetric,
-    EnergyNotice,
-} from '@/components/energy-workspace';
+    formatMonth,
+    InfoDialog,
+    MetricCard,
+} from '@/components/analytics-workspace';
+import { EnergyFooter } from '@/components/energy-workspace';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 
 type Notice = {
     key: string;
@@ -33,155 +58,342 @@ type Page = {
         data: Notice[];
         current_page: number;
         last_page: number;
+        total: number;
+        from: number | null;
+        to: number | null;
         prev_page_url: string | null;
         next_page_url: string | null;
     };
     operationResult: string | null;
 };
 
+const rules = [
+    {
+        event: 'New or corrected month awaiting verification',
+        recipients: 'Energy Manager',
+        status: 'In-app',
+        reason: 'Current draft records',
+    },
+    {
+        event: 'Forecast ready',
+        recipients: 'Energy Manager, Budget Officer',
+        status: 'In-app',
+        reason: 'Current eligible issued forecasts',
+    },
+    {
+        event: 'High-priority recommendation',
+        recipients: 'Energy Manager',
+        status: 'Disabled',
+        reason: 'Policy approval required',
+    },
+    {
+        event: 'Overdue monthly upload',
+        recipients: 'Facilities Personnel, Energy Manager',
+        status: 'Not configured',
+        reason: 'Due-date policy required',
+    },
+    {
+        event: 'Forecast error above tolerance for 3 months',
+        recipients: 'Energy Manager, Admin',
+        status: 'Not configured',
+        reason: 'Tolerance policy required',
+    },
+];
+
 export default function Notifications() {
     const { filters, metrics, notices, operationResult } = usePage()
         .props as unknown as Page;
+    const [readState, setReadState] = useState(filters.state || 'all');
+    const [refreshing, setRefreshing] = useState(false);
     const form = useForm<{ keys: string[] }>({ keys: [] });
     const unread = notices.data
         .filter((item) => item.readAt === null)
         .map((item) => item.key);
+    const total = metrics.verification + metrics.forecasts;
+    useEffect(() => setReadState(filters.state || 'all'), [filters.state]);
+
     function markRead(keys: string[]) {
         form.transform(() => ({ keys }));
         form.post(NotificationController.markRead.url(), {
             preserveScroll: true,
         });
     }
+    function applyState(state: string) {
+        router.get(
+            NotificationController.index.url(),
+            state === 'all' ? {} : { state },
+            {
+                preserveScroll: true,
+                onSuccess: () => form.clearErrors(),
+            },
+        );
+    }
+
     return (
         <>
             <Head title="Notifications" />
             <div className="flex flex-1 flex-col gap-6 px-7 pt-6 pb-10">
-                <EnergyHeader
-                    title="Notifications"
-                    description="Current operational notices for your role, with personal read state."
-                    actions={
-                        <Button
-                            onClick={() => markRead(unread)}
-                            disabled={unread.length === 0 || form.processing}
-                        >
-                            {form.processing ? 'Saving…' : 'Mark page read'}
-                        </Button>
-                    }
-                />
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    <EnergyMetric
-                        title="Unread alerts"
-                        value={metrics.unread}
-                        caption="Current notices for your role"
-                    />
-                    <EnergyMetric
-                        title="Awaiting verification"
-                        value={metrics.verification}
-                        caption="Energy Manager recipients"
-                    />
-                    <EnergyMetric
-                        title="Forecast ready"
-                        value={metrics.forecasts}
-                        caption="Energy Manager + Budget Officer"
-                    />
-                    <EnergyMetric
-                        title="Error breach"
-                        value="Unconfigured"
-                        caption="Tolerance policy required"
-                    />
-                </div>
-                <div className="flex flex-wrap items-end gap-4">
-                    <div className="space-y-1.5">
-                        <Label htmlFor="notice-state">Read state</Label>
-                        <select
-                            id="notice-state"
-                            value={filters.state}
-                            onChange={(event) =>
-                                router.get(
-                                    NotificationController.index.url(),
-                                    { state: event.target.value },
-                                    { preserveScroll: true },
-                                )
-                            }
-                            className="h-10 rounded-[9px] border border-input bg-card px-3 text-sm"
-                        >
-                            <option value="">All current notices</option>
-                            <option value="unread">Unread</option>
-                            <option value="read">Read</option>
-                        </select>
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                        <p className="text-[11px] font-bold tracking-[0.06em] text-[#2e61a1] uppercase">
+                            QC Energy Intelligence • Workspace
+                        </p>
+                        <div className="mt-1.5 flex items-center gap-2">
+                            <h1 className="text-[29px] leading-9 font-semibold">
+                                Notifications
+                            </h1>
+                            <InfoDialog
+                                label="About this module"
+                                title="About Notifications"
+                                description="Review current operational notices for your role and keep track of what you have read."
+                            >
+                                <ul className="list-disc space-y-3 pl-5 text-sm text-foreground">
+                                    <li>
+                                        Filter current notices by read state and
+                                        open the source record for review.
+                                    </li>
+                                    <li>
+                                        Mark one notice or the unread notices on
+                                        this page as read. This only updates
+                                        your personal read state; it does not
+                                        verify a bill or accept a
+                                        recommendation.
+                                    </li>
+                                    <li>
+                                        The inbox reflects current records, not
+                                        a delivery history. Verified drafts and
+                                        superseded forecasts disappear;
+                                        corrected record versions appear as new
+                                        unread notices.
+                                    </li>
+                                </ul>
+                                <p className="text-xs leading-relaxed text-muted-foreground">
+                                    Notices depend on your role and access:
+                                    Energy Managers receive verification
+                                    notices; Energy Managers and Budget Officers
+                                    receive forecast notices. Other roles have
+                                    no current notice types.
+                                </p>
+                                <p className="text-xs leading-relaxed text-muted-foreground">
+                                    Email notifications and scheduled reminders
+                                    are not yet configured.
+                                </p>
+                            </InfoDialog>
+                        </div>
                     </div>
                     <Button
-                        variant="outline"
-                        onClick={() =>
-                            router.reload({
-                                onSuccess: () => form.clearErrors(),
-                            })
-                        }
+                        className="h-10 rounded-[9px] px-4 text-xs font-semibold"
+                        onClick={() => markRead(unread)}
+                        disabled={unread.length === 0 || form.processing}
                     >
-                        Refresh inbox
+                        <CheckCheck aria-hidden="true" className="size-4" />
+                        {form.processing ? 'Saving…' : 'Mark page read'}
                     </Button>
                 </div>
-                {Object.entries(form.errors).map(([key, message]) => (
-                    <InputError key={key} message={message} role="alert" />
-                ))}
-                {operationResult && (
-                    <p role="status" className="text-sm text-primary">
-                        {operationResult}
-                    </p>
-                )}
-                <Card className="min-w-0 rounded-[13px] shadow-none">
-                    <CardHeader>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    <MetricCard
+                        compact
+                        title="Current notices"
+                        value={total.toLocaleString('en-PH')}
+                        description="All current notices for your role"
+                        icon={Bell}
+                    />
+                    <MetricCard
+                        compact
+                        title="Unread notices"
+                        value={metrics.unread.toLocaleString('en-PH')}
+                        description="Not yet marked read by you"
+                        icon={BellDot}
+                    />
+                    <MetricCard
+                        compact
+                        title="Awaiting verification"
+                        value={metrics.verification.toLocaleString('en-PH')}
+                        description="Current draft-record notices"
+                        icon={ClipboardCheck}
+                    />
+                    <MetricCard
+                        compact
+                        title="Forecast ready"
+                        value={metrics.forecasts.toLocaleString('en-PH')}
+                        description="Current issued-forecast notices"
+                        icon={TrendingUp}
+                    />
+                </div>
+
+                <Card className="min-w-0 rounded-[13px] border-border bg-card shadow-none">
+                    <CardHeader className="pb-3">
                         <CardTitle className="text-[17px]">
-                            In-app alert inbox
+                            Notification inbox
                         </CardTitle>
                     </CardHeader>
-                    <CardContent>
-                        <div
-                            className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-ring"
-                            tabIndex={0}
-                            role="region"
-                            aria-label="Notification inbox table"
-                        >
-                            <table className="w-full min-w-[700px] text-left text-xs">
-                                <thead className="bg-secondary text-[11px] text-primary">
-                                    <tr>
-                                        {[
-                                            'Source timestamp',
-                                            'Event',
-                                            'State',
-                                        ].map((title) => (
-                                            <th
-                                                key={title}
-                                                className="px-3 py-3 font-semibold"
-                                            >
-                                                {title}
-                                            </th>
-                                        ))}
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {notices.data.map((item) => (
-                                        <tr
-                                            key={item.key}
-                                            className="border-b align-top"
+                    <CardContent className="space-y-5">
+                        <div className="flex flex-wrap items-end justify-between gap-3">
+                            <form
+                                className="flex flex-wrap items-end gap-3"
+                                onSubmit={(event) => {
+                                    event.preventDefault();
+                                    applyState(readState);
+                                }}
+                            >
+                                <div className="w-full space-y-1.5 sm:w-52">
+                                    <Label htmlFor="notice-state">
+                                        Read state
+                                    </Label>
+                                    <Select
+                                        value={readState}
+                                        onValueChange={setReadState}
+                                    >
+                                        <SelectTrigger
+                                            id="notice-state"
+                                            className="h-10 w-full bg-card"
                                         >
-                                            <td className="px-3 py-4">
-                                                {new Date(
-                                                    item.sourceTime,
-                                                ).toLocaleString('en-PH', {
-                                                    timeZone: 'Asia/Manila',
-                                                })}
-                                                <p className="mt-1 text-muted-foreground">
-                                                    Asia/Manila · source time
-                                                </p>
-                                            </td>
-                                            <td className="space-y-2 px-3 py-4">
-                                                <p className="font-semibold">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="all">
+                                                All current notices
+                                            </SelectItem>
+                                            <SelectItem value="unread">
+                                                Unread
+                                            </SelectItem>
+                                            <SelectItem value="read">
+                                                Read
+                                            </SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <Button
+                                    type="submit"
+                                    disabled={form.processing}
+                                >
+                                    Apply
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={form.processing}
+                                    onClick={() => {
+                                        setReadState('all');
+                                        applyState('all');
+                                    }}
+                                >
+                                    Reset
+                                </Button>
+                            </form>
+                            <Button
+                                variant="outline"
+                                disabled={refreshing || form.processing}
+                                onClick={() =>
+                                    router.reload({
+                                        onStart: () => setRefreshing(true),
+                                        onSuccess: () => form.clearErrors(),
+                                        onFinish: () => setRefreshing(false),
+                                    })
+                                }
+                            >
+                                <RefreshCw
+                                    aria-hidden="true"
+                                    className="size-4"
+                                />
+                                {refreshing ? 'Refreshing…' : 'Refresh inbox'}
+                            </Button>
+                        </div>
+                        {Object.entries(form.errors).map(([key, message]) => (
+                            <InputError
+                                key={key}
+                                message={message}
+                                role="alert"
+                            />
+                        ))}
+                        {operationResult && (
+                            <p role="status" className="text-sm text-primary">
+                                {operationResult}
+                            </p>
+                        )}
+
+                        {notices.data.length > 0 ? (
+                            <Table
+                                aria-label="Notification inbox table"
+                                className="min-w-[640px] table-fixed text-xs"
+                            >
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead
+                                            scope="col"
+                                            className="h-10 w-[25%] bg-secondary px-3 text-[11px] text-primary"
+                                        >
+                                            Updated (Manila time)
+                                        </TableHead>
+                                        <TableHead
+                                            scope="col"
+                                            className="h-10 w-[50%] bg-secondary px-3 text-[11px] text-primary"
+                                        >
+                                            Notification
+                                        </TableHead>
+                                        <TableHead
+                                            scope="col"
+                                            className="h-10 w-[25%] bg-secondary px-3 text-[11px] text-primary"
+                                        >
+                                            Read state
+                                        </TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {notices.data.map((item) => (
+                                        <TableRow
+                                            key={item.key}
+                                            className={
+                                                item.readAt
+                                                    ? 'align-top'
+                                                    : 'bg-secondary/40 align-top'
+                                            }
+                                        >
+                                            <TableCell className="px-3 py-4 align-top whitespace-normal">
+                                                <time
+                                                    dateTime={item.sourceTime}
+                                                >
+                                                    {new Date(
+                                                        item.sourceTime,
+                                                    ).toLocaleDateString(
+                                                        'en-PH',
+                                                        {
+                                                            timeZone:
+                                                                'Asia/Manila',
+                                                            month: 'short',
+                                                            day: 'numeric',
+                                                            year: 'numeric',
+                                                        },
+                                                    )}
+                                                    <span className="mt-1 block text-muted-foreground">
+                                                        {new Date(
+                                                            item.sourceTime,
+                                                        ).toLocaleTimeString(
+                                                            'en-PH',
+                                                            {
+                                                                timeZone:
+                                                                    'Asia/Manila',
+                                                                hour: 'numeric',
+                                                                minute: '2-digit',
+                                                            },
+                                                        )}
+                                                    </span>
+                                                </time>
+                                            </TableCell>
+                                            <TableCell className="space-y-2 px-3 py-4 align-top whitespace-normal">
+                                                <p
+                                                    className={
+                                                        item.readAt
+                                                            ? 'font-medium'
+                                                            : 'font-semibold'
+                                                    }
+                                                >
                                                     {item.title}
                                                 </p>
-                                                <p>
+                                                <p className="break-words">
                                                     {item.buildingName} ·{' '}
-                                                    {item.month.slice(0, 7)}
+                                                    {formatMonth(item.month)}
                                                 </p>
                                                 <p className="text-muted-foreground">
                                                     {item.kind ===
@@ -217,11 +429,29 @@ export default function Notifications() {
                                                         }
                                                     >
                                                         Open source
+                                                        <span className="sr-only">
+                                                            : {item.title},{' '}
+                                                            {item.buildingName},{' '}
+                                                            {formatMonth(
+                                                                item.month,
+                                                            )}
+                                                        </span>
                                                     </Link>
                                                 </Button>
-                                            </td>
-                                            <td className="space-y-2 px-3 py-4">
-                                                <Badge variant="secondary">
+                                            </TableCell>
+                                            <TableCell className="space-y-2 px-3 py-4 align-top whitespace-normal">
+                                                <Badge
+                                                    variant={
+                                                        item.readAt
+                                                            ? 'outline'
+                                                            : 'secondary'
+                                                    }
+                                                    className={
+                                                        item.readAt
+                                                            ? 'text-muted-foreground'
+                                                            : 'text-primary'
+                                                    }
+                                                >
                                                     {item.readAt
                                                         ? 'Read'
                                                         : 'Unread'}
@@ -241,132 +471,161 @@ export default function Notifications() {
                                                             }
                                                         >
                                                             Mark read
+                                                            <span className="sr-only">
+                                                                : {item.title},{' '}
+                                                                {
+                                                                    item.buildingName
+                                                                }
+                                                                ,{' '}
+                                                                {formatMonth(
+                                                                    item.month,
+                                                                )}
+                                                            </span>
                                                         </Button>
                                                     </div>
                                                 )}
-                                            </td>
-                                        </tr>
+                                            </TableCell>
+                                        </TableRow>
                                     ))}
-                                </tbody>
-                            </table>
-                        </div>
-                        {notices.data.length === 0 && (
-                            <p className="py-6 text-xs text-muted-foreground">
-                                No current notices match this view. Only Energy
-                                Managers receive draft-verification notices;
-                                Energy Managers and Budget Officers receive
-                                current issued-forecast notices. Other alert
-                                types remain unconfigured.
-                            </p>
+                                </TableBody>
+                            </Table>
+                        ) : (
+                            <div
+                                className="rounded-lg border border-dashed px-5 py-8 text-center"
+                                role="status"
+                            >
+                                <Inbox
+                                    aria-hidden="true"
+                                    className="mx-auto mb-3 size-6 text-muted-foreground"
+                                />
+                                <p className="text-sm font-semibold">
+                                    {total === 0
+                                        ? 'No current notifications'
+                                        : 'No notices match this view'}
+                                </p>
+                                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                                    {total === 0
+                                        ? 'Notices appear here when current records match your role and access.'
+                                        : filters.state
+                                          ? 'Choose another read state or reset the filter to see all current notices.'
+                                          : 'Refresh the inbox or return to a previous page to see current notices.'}
+                                </p>
+                            </div>
                         )}
                         <nav
                             aria-label="Notification pages"
-                            className="mt-4 flex flex-wrap items-center gap-3 text-xs"
+                            className="flex flex-wrap items-center justify-between gap-3 text-xs"
                         >
                             <p className="text-muted-foreground">
-                                Page {notices.current_page} of{' '}
+                                Showing {notices.from ?? 0}–{notices.to ?? 0} of{' '}
+                                {notices.total.toLocaleString('en-PH')} notices
+                                · Page {notices.current_page} of{' '}
                                 {notices.last_page}
                             </p>
-                            {notices.prev_page_url && (
-                                <Button asChild size="sm" variant="outline">
-                                    <Link href={notices.prev_page_url}>
+                            <div className="flex gap-2">
+                                {notices.prev_page_url ? (
+                                    <Button asChild size="sm" variant="outline">
+                                        <Link
+                                            href={notices.prev_page_url}
+                                            preserveScroll
+                                        >
+                                            Previous
+                                        </Link>
+                                    </Button>
+                                ) : (
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        disabled
+                                    >
                                         Previous
-                                    </Link>
-                                </Button>
-                            )}
-                            {notices.next_page_url && (
-                                <Button asChild size="sm" variant="outline">
-                                    <Link href={notices.next_page_url}>
+                                    </Button>
+                                )}
+                                {notices.next_page_url ? (
+                                    <Button asChild size="sm" variant="outline">
+                                        <Link
+                                            href={notices.next_page_url}
+                                            preserveScroll
+                                        >
+                                            Next
+                                        </Link>
+                                    </Button>
+                                ) : (
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        disabled
+                                    >
                                         Next
-                                    </Link>
-                                </Button>
-                            )}
+                                    </Button>
+                                )}
+                            </div>
                         </nav>
                     </CardContent>
                 </Card>
-                <Card className="min-w-0 rounded-[13px] shadow-none">
-                    <CardHeader>
+
+                <Card className="min-w-0 rounded-[13px] border-border bg-card shadow-none">
+                    <CardHeader className="pb-3">
                         <CardTitle className="text-[17px]">
                             Notification rules and availability
                         </CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <div
-                            className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-ring"
-                            tabIndex={0}
-                            role="region"
+                        <Table
                             aria-label="Notification rule availability table"
+                            className="min-w-[600px] table-fixed text-xs"
                         >
-                            <table className="w-full min-w-[700px] text-left text-xs">
-                                <thead className="bg-secondary text-[11px] text-primary">
-                                    <tr>
-                                        {[
-                                            'Event',
-                                            'Recipient',
-                                            'Delivery / availability',
-                                        ].map((title) => (
-                                            <th
-                                                className="px-3 py-3 font-semibold"
-                                                key={title}
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead
+                                        scope="col"
+                                        className="h-10 w-[40%] bg-secondary px-3 text-[11px] text-primary"
+                                    >
+                                        Notice
+                                    </TableHead>
+                                    <TableHead
+                                        scope="col"
+                                        className="h-10 w-[30%] bg-secondary px-3 text-[11px] text-primary"
+                                    >
+                                        Recipients
+                                    </TableHead>
+                                    <TableHead
+                                        scope="col"
+                                        className="h-10 w-[30%] bg-secondary px-3 text-[11px] text-primary"
+                                    >
+                                        Availability
+                                    </TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {rules.map((rule) => (
+                                    <TableRow key={rule.event}>
+                                        <TableCell className="px-3 py-3 whitespace-normal">
+                                            {rule.event}
+                                        </TableCell>
+                                        <TableCell className="px-3 py-3 whitespace-normal">
+                                            {rule.recipients}
+                                        </TableCell>
+                                        <TableCell className="space-y-1 px-3 py-3 whitespace-normal">
+                                            <Badge
+                                                variant={
+                                                    rule.status === 'In-app'
+                                                        ? 'secondary'
+                                                        : 'outline'
+                                                }
                                             >
-                                                {title}
-                                            </th>
-                                        ))}
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {[
-                                        [
-                                            'New/corrected month awaiting verification',
-                                            'Energy Manager',
-                                            'Current in-app notice; email unconfigured',
-                                        ],
-                                        [
-                                            'Forecast ready',
-                                            'Energy Manager, Budget Officer',
-                                            'Current in-app notice; email unconfigured',
-                                        ],
-                                        [
-                                            'High-priority recommendation',
-                                            'Energy Manager',
-                                            'Disabled: C5 policy not approved',
-                                        ],
-                                        [
-                                            'Overdue monthly upload',
-                                            'Facilities, Energy Manager',
-                                            'Unconfigured: due-date policy required',
-                                        ],
-                                        [
-                                            'Error above tolerance for 3 months',
-                                            'Energy Manager, Admin',
-                                            'Unconfigured: tolerance contract required',
-                                        ],
-                                    ].map((row) => (
-                                        <tr className="border-b" key={row[0]}>
-                                            {row.map((cell) => (
-                                                <td
-                                                    className="px-3 py-4"
-                                                    key={cell}
-                                                >
-                                                    {cell}
-                                                </td>
-                                            ))}
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
+                                                {rule.status}
+                                            </Badge>
+                                            <p className="text-muted-foreground">
+                                                {rule.reason}
+                                            </p>
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
                     </CardContent>
                 </Card>
-                <EnergyNotice title="In-app source state; email is not configured">
-                    The inbox is refreshed from current sources, not a
-                    historical delivery ledger. Verified drafts and superseded
-                    forecasts disappear; a corrected record version becomes a
-                    new unread notice. Marking read only records your personal
-                    acknowledgment, never verifies a bill or accepts advice.
-                    SMTP, background delivery and scheduled reminders remain
-                    unconfigured. C5 rule generation stays disabled.
-                </EnergyNotice>
                 <EnergyFooter />
             </div>
         </>

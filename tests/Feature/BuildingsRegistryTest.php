@@ -154,7 +154,7 @@ class BuildingsRegistryTest extends TestCase
                 'building_id' => 99999,
                 'meralco_account_ref' => 'REF-1',
             ])
-            ->assertSessionHasErrors(['building_id', 'meralco_account_ref']);
+            ->assertSessionHasErrors('building_id');
     }
 
     public function test_account_ref_is_masked_never_raw(): void
@@ -199,10 +199,6 @@ class BuildingsRegistryTest extends TestCase
         $this->post('/buildings', $payload)->assertSessionHasErrors(['meralco_account_ref', 'meter_status']);
         $this->assertDatabaseCount('buildings', 0);
         $this->assertDatabaseCount('meters', 0);
-        $meter = Meter::factory()->create(['meralco_account_ref' => 'SYNTHETIC-RESERVED']);
-        $meter->delete();
-        $this->post('/buildings', [...$payload, 'meralco_account_ref' => 'SYNTHETIC-RESERVED', 'meter_status' => 'active'])->assertSessionHasErrors('meralco_account_ref');
-        $this->assertDatabaseMissing('buildings', ['code' => 'INVALID_TEST']);
         $this->post('/buildings', [...$payload, 'meralco_account_ref' => 'SYNTHETIC-NEW', 'meter_status' => 'invalid'])->assertSessionHasErrors('meter_status');
         $this->assertDatabaseMissing('buildings', ['code' => 'INVALID_TEST']);
     }

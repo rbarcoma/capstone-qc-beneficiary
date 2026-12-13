@@ -10,6 +10,7 @@ import {
 } from '@/components/energy-workspace';
 import { ForecastMetrics, forecastState } from '@/components/forecast-evidence';
 import InputError from '@/components/input-error';
+import { ModelEvaluationChart } from '@/components/model-evaluation-chart';
 import {
     InfoDialog,
     MetricCard,
@@ -26,7 +27,13 @@ import {
     TableCell,
 } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import {
     Select,
@@ -35,7 +42,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import type { ForecastEvidence, ForecastPageData } from '@/types';
+import type { ForecastPageData } from '@/types';
 
 export default function ModelEvaluation() {
     const { buildings, selectedBuildingCode, data, operationResult } = usePage()
@@ -282,12 +289,26 @@ export default function ModelEvaluation() {
                 </Card>
                 <Card className="min-w-0 rounded-[13px] shadow-none">
                     <CardHeader>
-                        <CardTitle className="text-[17px]">
-                            Actual vs Predicted Consumption
-                        </CardTitle>
+                        <div className="flex items-center gap-2">
+                            <CardTitle className="text-[17px]">
+                                Actual vs Predicted Consumption
+                            </CardTitle>
+                            <InfoDialog
+                                label="About actual vs predicted consumption"
+                                title="Actual vs predicted consumption"
+                                description="Compare verified actuals, stored Linear Regression predictions and the previous-three-month mean on the same held-out months. This chart uses the entire selected run; table filters apply only to the evidence rows below."
+                            />
+                        </div>
+                        {evidence.length > 0 && (
+                            <CardDescription>
+                                {evidence.length} held-out{' '}
+                                {evidence.length === 1 ? 'month' : 'months'} ·
+                                electricity consumption (kWh)
+                            </CardDescription>
+                        )}
                     </CardHeader>
                     <CardContent>
-                        <EvaluationChart evidence={evidence} />
+                        <ModelEvaluationChart evidence={evidence} />
                     </CardContent>
                 </Card>
                 <Card className="min-w-0 rounded-[13px] shadow-none">
@@ -466,142 +487,5 @@ export default function ModelEvaluation() {
                 <EnergyFooter />
             </div>
         </>
-    );
-}
-
-function EvaluationChart({ evidence }: { evidence: ForecastEvidence[] }) {
-    if (!evidence.length)
-        return (
-            <p className="text-sm text-muted-foreground">
-                No valid stored historical predictions are available to chart.
-            </p>
-        );
-    const maximum = Math.max(
-        1,
-        ...evidence.flatMap((row) => [
-            row.actual_kwh,
-            row.linear_kwh,
-            row.baseline_kwh,
-        ]),
-    );
-    const minimum = Math.min(
-        0,
-        ...evidence.flatMap((row) => [
-            row.actual_kwh,
-            row.linear_kwh,
-            row.baseline_kwh,
-        ]),
-    );
-    const x = (index: number) =>
-        70 + (index * 660) / Math.max(1, evidence.length - 1);
-    const y = (value: number) =>
-        240 - ((value - minimum) * 205) / (maximum - minimum);
-    const series = [
-        {
-            key: 'actual_kwh',
-            label: 'Verified actual',
-            color: 'var(--primary)',
-        },
-        {
-            key: 'linear_kwh',
-            label: 'Linear Regression',
-            color: 'var(--chart-2)',
-        },
-        {
-            key: 'baseline_kwh',
-            label: 'Previous-three-month mean',
-            color: 'var(--chart-3)',
-        },
-    ] as const;
-    return (
-        <figure className="min-w-0">
-            <figcaption className="mb-3 flex flex-wrap gap-4 text-xs">
-                {series.map((item) => (
-                    <span key={item.key} className="flex items-center gap-2">
-                        <span
-                            className="h-0.5 w-5"
-                            style={{ backgroundColor: item.color }}
-                        />
-                        {item.label}
-                    </span>
-                ))}
-            </figcaption>
-            <svg
-                viewBox="0 0 780 290"
-                className="h-auto w-full"
-                role="img"
-                aria-label={`Stored held-out consumption in kWh. ${evidence.map((row) => `${formatMonth(row.month)}, actual ${row.actual_kwh}, Linear ${row.linear_kwh}, baseline ${row.baseline_kwh}`).join('. ')}`}
-            >
-                <text x="10" y="18" fontSize="12" fill="currentColor">
-                    kWh
-                </text>
-                {[0, 0.5, 1].map((t) => (
-                    <g key={t}>
-                        <line
-                            x1="70"
-                            x2="730"
-                            y1={35 + 205 * t}
-                            y2={35 + 205 * t}
-                            stroke="var(--border)"
-                        />
-                        <text
-                            x="64"
-                            y={39 + 205 * t}
-                            textAnchor="end"
-                            fontSize="11"
-                            fill="currentColor"
-                        >
-                            {formatEnergy(maximum - t * (maximum - minimum))}
-                        </text>
-                    </g>
-                ))}
-                {series.map((item) => (
-                    <g key={item.key}>
-                        <polyline
-                            fill="none"
-                            stroke={item.color}
-                            strokeWidth="2"
-                            strokeDasharray={
-                                item.key === 'baseline_kwh' ? '6 4' : undefined
-                            }
-                            points={evidence
-                                .map(
-                                    (row, index) =>
-                                        `${x(index)},${y(row[item.key])}`,
-                                )
-                                .join(' ')}
-                        />
-                        {evidence.map((row, index) => (
-                            <circle
-                                key={row.month}
-                                cx={x(index)}
-                                cy={y(row[item.key])}
-                                r="3"
-                                fill={item.color}
-                            >
-                                <title>
-                                    {formatMonth(row.month)} {item.label}{' '}
-                                    {formatEnergy(row[item.key])} kWh
-                                </title>
-                            </circle>
-                        ))}
-                    </g>
-                ))}
-                {evidence.map((row, index) =>
-                    index === 0 || index === evidence.length - 1 ? (
-                        <text
-                            key={row.month}
-                            x={x(index)}
-                            y="268"
-                            textAnchor={index === 0 ? 'start' : 'end'}
-                            fontSize="11"
-                            fill="currentColor"
-                        >
-                            {formatMonth(row.month)}
-                        </text>
-                    ) : null,
-                )}
-            </svg>
-        </figure>
     );
 }

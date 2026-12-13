@@ -28,7 +28,11 @@ export function NavGroups({ groups }: { groups: NavGroup[] }) {
                                 {item.href ? (
                                     <SidebarMenuButton
                                         asChild
-                                        isActive={isCurrentUrl(item.href)}
+                                        isActive={isCurrentUrl(
+                                            item.href,
+                                            undefined,
+                                            item.title === 'Reports',
+                                        )}
                                         tooltip={{ children: item.title }}
                                         className="h-[42px] gap-3 rounded-[9px] px-3 text-[12.5px]"
                                     >

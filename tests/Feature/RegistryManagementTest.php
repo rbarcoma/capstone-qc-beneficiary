@@ -93,7 +93,7 @@ class RegistryManagementTest extends TestCase
     public function test_meter_reference_can_be_replaced_but_duplicates_and_invalid_status_are_rejected(): void
     {
         $meter = Meter::factory()->create();
-        Meter::factory()->create(['meralco_account_ref' => 'DUPLICATE-5678']);
+        Meter::factory()->create(['building_id' => $meter->building_id, 'meralco_account_ref' => 'DUPLICATE-5678']);
         $this->actingAs(User::factory()->admin()->create())
             ->patch("/meters/{$meter->id}", ['meralco_account_ref' => 'REPLACED-1234', 'status' => 'active'])
             ->assertSessionHasNoErrors();

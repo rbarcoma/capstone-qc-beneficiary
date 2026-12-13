@@ -20,6 +20,8 @@ Incremental, phase-gated plan. **No phase is complete because its Figma design e
 - **Depends on:** P0. **Testing:** `npm run types:check`, build, visual check vs frame.
 - **Status:** Complete (2026-11-13; see `docs/IMPLEMENTATION_PROGRESS.md` P1 entry)
 
+**Public entry refinement (2026-12-12, complete within verified UI scope):** user-authorized public page expanded with sticky/mobile navigation, eight capability cards, four-step workflow, role/pilot/integrity/FAQ/contact sections, sample-only illustration and QC browser icons. Reuses existing tokens/components/routes, with official shadcn Accordion added and no existing dependency version upgrade. No new module or backend/auth change. Types/scoped lint/format/build and97 isolated browser checks passed;9 axe scans report0 violations, with verification limits and out-of-scope title/shared-logo findings recorded in the December12 progress entry. Prior December11 backend regression results remain historical; no new backend suite was run for this task.
+
 ## P2 — Authentication, role-based access, and building-level permissions
 
 - **Objective:** five roles + building-level access, server-enforced.
@@ -34,6 +36,12 @@ Incremental, phase-gated plan. **No phase is complete because its Figma design e
 - **Depends on:** P2. **Testing:** CRUD + authorization tests.
 - **Status:** Complete (2026-11-14, re-verified by P3 completion audit). Admin building/meter create/update/soft-remove, blocked building removal while meters remain, masked multi-meter listing, working registry filter, Facilities read-only variant, and assigned-building dashboard queries verified. The earlier completion entry lacked edit/delete; the continuation closes those gaps. Modal/edit/remove designs are absent: shadcn dialogs and Admin-only table actions are documented extensions. Monthly records and verified coverage queries belong to P4.
 
+**P3 presentation/cleanup refinement (2026-12-13, Existing and verified within scoped technical checks):** Buildings & Meters reuses shared summaries, Info, responsive table/filter/pagination and theme patterns while retaining its existing controller/forms/privacy/role/history guards. User-requested Test Building cleanup was a narrowly guarded, audited local soft archive of its building/meter only; all billing history and official building sources retained, no migration/general archive feature.54 related tests, frontend/build and responsive/form/dark browser follow-ups passed; detailed evidence and prior unrelated check limits are recorded in handoff/progress.
+
+**P3 latest user-requested refinement (2026-12-13):** Verification Queue card/table presentation and in-building-dialog saved meter management supersede the earlier compact table controls. Explicitly approved shared references across buildings use reversible, guarded migration000018 and building-scoped validation; meter IDs/history stay unchanged. Full backend431 tests:428 passed/3 existing skips, frontend/static/build and migration source-preservation checks passed. Admin-only private saved-reference reads are an intentional user-requested edit capability; normal lists/read-only roles remain masked. Browser verification and final limits are in the latest progress entry.
+
+**P3 latest modal correction (2026-12-13):** Edit uses one prefilled building/meter form and one atomic Save changes. The user removed the duplicate saved-meter summary, separate meter Edit/Save controls and Add another meter block from Edit; new-building first-meter setup remains. No schema/normal-data changes. Targeted51 tests/635 assertions, frontend/static/build and42 browser checks/9 axe scans passed; current evidence/limits in progress.
+
 ## P4 — Data Management, validation, and verification
 
 - **Tasks:** 1) CSV upload per proposal Appendix A template (columns: building_code, month, kwh, billed_demand_kw, cost_php, power_factor, notes). 2) Row-level validation; duplicate/missing month detection. 3) Draft→verified workflow + `monthly_record_revisions` audit. 4) `audit_logs` table + events. 5) Synthetic Demo loader, isolated + flagged. 6) UI (frames pending inspection).
@@ -45,6 +53,8 @@ Incremental, phase-gated plan. **No phase is complete because its Figma design e
 - **Tasks:** 1) NASA POWER weather provenance/ingestion (user approved T2M/RH2M/PRECTOTCORR/ALLSKY_SFC_SW_DWN). 2) Versioned verified-only datasets. 3) Trends/MoM/YoY, actual costs, intensity, conditional load factor and common-period comparison. 4) UI: `2024:607`, `2024:776`, `2024:938` inspected.
 - **Depends on:** P4. **Testing:** analytics unit tests with fixture data; "verified-only" leakage tests.
 - **Status:** **Complete (2026-11-14)** — weather contract/live ingestion, retained lineage, complete-building validation, past-only lags, stale-data suppression, analytics/comparison and UI verified. Final backend 144 total / 141 passed / 3 existing skips, types/build/lint/browser checks green. No real billing history imported.
+
+**P5 latest Comparison chart refinement (2026-12-13):** user corrected the area request to single-month grouped bars. Use existing common verified selected-period rows, one chart-header period Select, kWh labels and source-derived shares/tooltip/legend with truthful zero handling. Unused six-month projection removed. Existing source/access/staleness/cost/table contracts retained.30 tests/631 assertions, scoped static/build and45 browser checks passed; evidence/contrast-tool limits in progress. No schema/normal-data/dependency change.
 
 ## P6 — ML forecasting and model evaluation
 
@@ -75,6 +85,10 @@ Incremental, phase-gated plan. **No phase is complete because its Figma design e
 
 - **Tasks:** reports (executive summary PDF, Excel export — **verify before treating as complete**, proposal Table 20 #9), alerts/notifications (Table 12), action tracker UI, settings (thresholds/tariffs/targets — tariff source is an open item), audit log viewer, system health.
 - **Depends on:** P4–P7 subsets. **Status:** **Unblocked scope Existing and verified; gated enhancements pending (2026-11-15)** — audit viewer, scoped minimal Action Tracker, INTERNAL PDF/Excel Reports, current-source in-app Notifications, Admin measured System Health and Admin/EM read-only System Settings verified. Final backend243 /240 passed/3 existing skips, Python7, frontend/browser checks passed. No migration after `000012`. Numeric settings/SMTP/scheduled notifications/overdue/error-tolerance and optional delegated lifecycle retain their contract/dependency gates. C5 generator disabled, no automatic savings attribution or production-readiness claim.
+
+**Reports presentation/content refinement (2026-12-12):** Existing and verified within scoped UI checks. Uses actual report metadata for summary cards, responsive shadcn catalogue, explicit disabled reasons, formatted period and Info scope/accountability, with unchanged PDF/XLSX services/permissions/guards/audits. Real content review confirms conditional model/common workbook sheets and no supported budget export.14/183 Reports regressions, frontend/build, browser workflows and file/audit readback passed; shared dark-shell contrast/human acceptance limits remain documented. No new Reports/P7 capability or operational gate was activated.
+
+**Approved Monthly Reports continuation (2026-12-13, Existing and verified within technical checks):** implemented the complete bounded list/filter/card/detail/review/print/PDF/Excel workflow from [MONTHLY_REPORTS_REVIEW.md](MONTHLY_REPORTS_REVIEW.md), preserving current detailed exports separately. No migration, immutable month-end archive, historical reconstruction, scenario/budget replay, forecast generation or activation. Monthly analytics require a current source-matching verified dataset; retained forecast/advice must match the selected period and pass original source validation. Final source/actor/scope checks and preparation audits apply to monthly files and print previews. Final verification is recorded in handoff/progress; existing office/operational gates remain separate.
 
 ## P9 — Integration, security, testing, and final review
 

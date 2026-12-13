@@ -1,5 +1,11 @@
 import { Head, router, usePage } from '@inertiajs/react';
-import { Building2, Receipt, TrendingUp, Zap } from 'lucide-react';
+import {
+    Building2,
+    CalendarDays,
+    Receipt,
+    TrendingUp,
+    Zap,
+} from 'lucide-react';
 import { useState } from 'react';
 import AnalyticsController from '@/actions/App/Http/Controllers/AnalyticsController';
 import {
@@ -13,8 +19,15 @@ import {
     EnergyNotice,
     formatEnergy,
 } from '@/components/energy-workspace';
+import { BuildingConsumptionChart } from '@/components/building-consumption-chart';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -164,37 +177,6 @@ export default function BuildingComparison() {
                         />
                     </div>
                 </header>
-                <div className="space-y-1.5">
-                    <Label
-                        htmlFor="comparison-period"
-                        className="text-xs text-muted-foreground uppercase"
-                    >
-                        Common verified period
-                    </Label>
-                    <Select
-                        disabled={periods.length === 0}
-                        value={selectedPeriod ?? undefined}
-                        onValueChange={(period) =>
-                            router.get(AnalyticsController.comparison.url(), {
-                                period,
-                            })
-                        }
-                    >
-                        <SelectTrigger
-                            id="comparison-period"
-                            className="w-full max-w-[241px] bg-card"
-                        >
-                            <SelectValue placeholder="No comparable period" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {periods.map((period) => (
-                                <SelectItem key={period} value={period}>
-                                    {formatMonth(period)}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-                </div>
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     <MetricCard
                         title="Total Buildings"
@@ -250,10 +232,65 @@ export default function BuildingComparison() {
                     </EnergyNotice>
                 )}
                 <Card className="min-w-0 rounded-[13px] shadow-none">
-                    <CardHeader>
-                        <CardTitle className="text-[17px]">
-                            Consumption by building
-                        </CardTitle>
+                    <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
+                        <div className="min-w-0 space-y-1.5">
+                            <div className="flex items-center gap-2">
+                                <CardTitle className="text-[17px]">
+                                    Consumption by building
+                                </CardTitle>
+                                <InfoDialog
+                                    label="About consumption by building"
+                                    title="Consumption by building"
+                                    description="Bars compare complete verified building consumption for the selected common month. Shares use the combined consumption of all buildings within your access and are unavailable when that total is zero. Table filters do not change this chart."
+                                />
+                            </div>
+                            {selectedPeriod && (
+                                <CardDescription>
+                                    {formatMonth(selectedPeriod)} · monthly
+                                    verified consumption (kWh)
+                                </CardDescription>
+                            )}
+                        </div>
+                        <div className="w-full min-w-0 sm:w-auto">
+                            <Label
+                                htmlFor="comparison-period"
+                                className="sr-only"
+                            >
+                                Common verified period
+                            </Label>
+                            <Select
+                                disabled={periods.length === 0}
+                                value={selectedPeriod ?? undefined}
+                                onValueChange={(period) =>
+                                    router.get(
+                                        AnalyticsController.comparison.url(),
+                                        {
+                                            period,
+                                        },
+                                    )
+                                }
+                            >
+                                <SelectTrigger
+                                    id="comparison-period"
+                                    className="h-10 w-full bg-card sm:w-[220px]"
+                                >
+                                    <span className="flex min-w-0 items-center gap-2">
+                                        <CalendarDays
+                                            aria-hidden="true"
+                                            className="size-4 shrink-0 text-muted-foreground"
+                                        />
+                                        <SelectValue placeholder="No comparable period" />
+                                    </span>
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {periods.map((period) => (
+                                        <SelectItem key={period} value={period}>
+                                            {formatMonth(period)}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
                     </CardHeader>
                     <CardContent>
                         {comparable.length === 0 ? (
@@ -263,39 +300,10 @@ export default function BuildingComparison() {
                                     : 'No common verified period is available across all buildings. Consumption comparisons require complete current data for the same month.'}
                             </p>
                         ) : (
-                            <figure
-                                aria-label={`Building consumption in kilowatt-hours for ${formatMonth(selectedPeriod!)}`}
-                            >
-                                <figcaption className="mb-4 text-sm text-muted-foreground">
-                                    {formatMonth(selectedPeriod!)} · kWh
-                                </figcaption>
-                                <ul className="space-y-3">
-                                    {comparable.map((row) => (
-                                        <li
-                                            key={row.id}
-                                            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(8rem,1fr)_minmax(0,3fr)_auto]"
-                                        >
-                                            <span className="min-w-0 text-sm font-medium wrap-anywhere">
-                                                {row.name}
-                                            </span>
-                                            <div
-                                                aria-hidden="true"
-                                                className="col-span-2 row-start-2 h-3 rounded-sm bg-secondary sm:col-span-1 sm:col-start-2 sm:row-start-1"
-                                            >
-                                                <div
-                                                    className="h-full rounded-sm bg-primary"
-                                                    style={{
-                                                        width: `${highest ? (row.kwh / highest) * 100 : 0}%`,
-                                                    }}
-                                                />
-                                            </div>
-                                            <span className="text-right text-sm tabular-nums">
-                                                {formatEnergy(row.kwh)} kWh
-                                            </span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </figure>
+                            <BuildingConsumptionChart
+                                buildings={comparable}
+                                period={selectedPeriod!}
+                            />
                         )}
                     </CardContent>
                 </Card>

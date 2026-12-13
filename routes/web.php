@@ -31,6 +31,8 @@ Route::middleware(['auth'])->group(function () {
     Route::post('notifications/read', [NotificationController::class, 'markRead'])->middleware(['role:energy_manager,budget_officer', 'throttle:30,1'])->name('notifications.read');
     Route::get('budget-planning', [BudgetPlanningController::class, 'index'])->middleware('role:admin,energy_manager,budget_officer,viewer')->name('budget-planning');
     Route::get('reports', [ReportController::class, 'index'])->name('reports');
+    Route::get('reports/{building}/months/{month}', [ReportController::class, 'show'])->where('month', '\\d{4}-\\d{2}-01')->name('reports.show');
+    Route::post('reports/{building}/months/{month}/{format}', [ReportController::class, 'monthlyDownload'])->where('month', '\\d{4}-\\d{2}-01')->whereIn('format', ['pdf', 'xlsx'])->middleware('throttle:10,1')->name('reports.monthly-download');
     Route::post('reports/{building}/{type}', [ReportController::class, 'download'])->whereIn('type', ['summary', 'billing', 'evidence'])->middleware('throttle:10,1')->name('reports.download');
     Route::get('action-tracker', [ActionTrackerController::class, 'index'])->name('action-tracker');
     Route::get('actions/{action}/history', [ActionTrackerController::class, 'history'])->name('actions.history');
@@ -87,6 +89,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('system-health/checks', [SystemHealthController::class, 'checks'])->middleware('throttle:6,1')->name('system-health.checks');
         Route::get('audit-logs', [AuditLogController::class, 'index'])->name('audit-logs');
         Route::get('audit-logs/{auditLog}', [AuditLogController::class, 'show'])->name('audit-logs.show');
+        Route::get('buildings/{building}/edit', [BuildingsController::class, 'edit'])->name('buildings.edit');
         Route::patch('buildings/{building}', [BuildingsController::class, 'update'])->name('buildings.update');
         Route::delete('buildings/{building}', [BuildingsController::class, 'destroy'])->name('buildings.destroy');
         Route::patch('meters/{meter}', [BuildingsController::class, 'updateMeter'])->name('meters.update');

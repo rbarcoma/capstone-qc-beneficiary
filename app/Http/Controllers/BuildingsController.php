@@ -6,6 +6,7 @@ use App\Models\Building;
 use App\Models\Meter;
 use App\Models\User;
 use App\Services\BuildingDataset;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -28,8 +29,8 @@ class BuildingsController extends Controller
      * conventions — a documented design gap.
      *
      * Meralco account references are confidential (proposal §9.1 / §12.1):
-     * only masked values are sent to the frontend. Only Admin may manage
-     * registry entries.
+     * list responses expose masked values only. A separate Admin edit
+     * response supplies saved references for authorized management.
      */
     public function index(Request $request, BuildingDataset $pipeline): Response
     {
@@ -112,11 +113,19 @@ class BuildingsController extends Controller
     }
 
     /**
-     * Register a building (Admin only, policy `manage`).
-     *
-     * Attributes per proposal Table 9: name, code (HIGHRISE/TREASURY style),
-     * floor area m², operating hours, notes.
+     * Load saved references only for an authorized Admin building editor.
      */
+    public function edit(Building $building): JsonResponse
+    {
+        Gate::authorize('manage', Building::class);
+        Gate::authorize('view', $building);
+
+        return response()->json(['meters' => $building->meters()->orderBy('id')->get()->map(fn (Meter $meter) => [
+            'id' => $meter->id, 'accountReference' => $meter->meralco_account_ref,
+            'tariffClass' => $meter->tariff_class, 'status' => $meter->status,
+        ])], 200, ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
+    }
+
     public function store(Request $request): RedirectResponse
     {
         Gate::authorize('manage', Building::class);
@@ -142,12 +151,38 @@ class BuildingsController extends Controller
         Gate::authorize('manage', Building::class);
 
         $buildingData = $this->validateBuilding($request, $building);
-        $meterData = $this->validateNewMeter($request);
-        DB::transaction(function () use ($request, $building, $buildingData, $meterData) {
+        $meterData = $this->validateNewMeter($request, $building);
+        $meterEdits = $request->validate([
+            'meters' => ['sometimes', 'array'],
+            'meters.*' => ['array:id,meralco_account_ref,tariff_class,status'],
+            'meters.*.id' => ['required', 'integer', 'distinct'],
+            'meters.*.meralco_account_ref' => ['nullable', 'string', 'max:255'],
+            'meters.*.tariff_class' => ['nullable', 'string', 'max:255'],
+            'meters.*.status' => ['required', Rule::in(['active', 'inactive'])],
+        ])['meters'] ?? [];
+        DB::transaction(function () use ($request, $building, $buildingData, $meterData, $meterEdits) {
             $current = Building::lockForUpdate()->findOrFail($building->id);
             Gate::authorize('manage', Building::class);
+            $meters = $current->meters()->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            foreach ($meterEdits as $index => $edit) {
+                $meter = $meters->get($edit['id']);
+                if ($meter === null) {
+                    throw ValidationException::withMessages(["meters.$index.id" => 'This meter is no longer available for this building. Close and reopen Edit building.']);
+                }
+                // Validate against the locked identity, never a submitted building ID.
+                // Earlier writes in this transaction are visible to the duplicate check.
+                $request->validate([
+                    "meters.$index.meralco_account_ref" => ['nullable', Rule::unique('meters', 'meralco_account_ref')->where('building_id', $current->id)->ignore($meter)],
+                ], ["meters.$index.meralco_account_ref.unique" => 'This account reference is already registered to this building.']);
+                $values = Arr::only($edit, ['meralco_account_ref', 'tariff_class', 'status']);
+                if (($values['meralco_account_ref'] ?? null) === null) {
+                    unset($values['meralco_account_ref']);
+                }
+                $meter->update($values);
+            }
             $current->update($buildingData);
             if ($request->boolean('register_meter')) {
+                $this->validateNewMeter($request, $current);
                 $current->meters()->create([
                     ...Arr::only($meterData, ['meralco_account_ref', 'tariff_class']),
                     'status' => $meterData['meter_status'],
@@ -174,14 +209,14 @@ class BuildingsController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function validateNewMeter(Request $request): array
+    private function validateNewMeter(Request $request, ?Building $building = null): array
     {
         return $request->validate([
             'register_meter' => ['sometimes', 'boolean'],
-            'meralco_account_ref' => ['exclude_unless:register_meter,true', 'required', 'string', 'max:255', 'unique:meters,meralco_account_ref'],
+            'meralco_account_ref' => ['exclude_unless:register_meter,true', 'required', 'string', 'max:255', Rule::unique('meters', 'meralco_account_ref')->where('building_id', $building === null ? 0 : $building->id)],
             'tariff_class' => ['exclude_unless:register_meter,true', 'nullable', 'string', 'max:255'],
             'meter_status' => ['exclude_unless:register_meter,true', 'required', 'string', 'in:active,inactive'],
-        ]);
+        ], ['meralco_account_ref.unique' => 'This account reference is already registered to this building.']);
     }
 
     /** @return array<string, mixed> */
@@ -205,25 +240,28 @@ class BuildingsController extends Controller
     /**
      * Register a meter / Meralco account against a building (Admin only).
      *
-     * The raw account reference is stored, never returned to the client.
+     * Shared references across buildings retain distinct meter IDs.
      */
     public function storeMeter(Request $request): RedirectResponse
     {
         Gate::authorize('manage', Building::class);
 
-        $validated = $request->validate([
+        $scope = $request->validate([
             'building_id' => ['required', 'integer', Rule::exists('buildings', 'id')->whereNull('deleted_at')],
+        ]);
+        $validated = $request->validate([
             'meralco_account_ref' => [
                 'required',
                 'string',
                 'max:255',
-                'unique:meters,meralco_account_ref',
+                Rule::unique('meters', 'meralco_account_ref')->where('building_id', $scope['building_id']),
             ],
             'tariff_class' => ['nullable', 'string', 'max:255'],
             'status' => ['nullable', 'string', 'in:active,inactive'],
-        ]);
+        ], ['meralco_account_ref.unique' => 'This account reference is already registered to this building.']);
 
         Meter::create([
+            ...$scope,
             ...$validated,
             'status' => $validated['status'] ?? 'active',
         ]);
@@ -235,12 +273,13 @@ class BuildingsController extends Controller
     {
         Gate::authorize('manage', Building::class);
 
-        // Leave a blank replacement reference unchanged; never prefill the raw value.
+        // Blank replacement retains the saved reference. Only the Admin edit
+        // response supplies its current value, never the shared list response.
         $validated = $request->validate([
-            'meralco_account_ref' => ['nullable', 'string', 'max:255', Rule::unique('meters', 'meralco_account_ref')->ignore($meter)],
+            'meralco_account_ref' => ['nullable', 'string', 'max:255', Rule::unique('meters', 'meralco_account_ref')->where('building_id', $meter->building_id)->ignore($meter)],
             'tariff_class' => ['nullable', 'string', 'max:255'],
             'status' => ['required', 'string', 'in:active,inactive'],
-        ]);
+        ], ['meralco_account_ref.unique' => 'This account reference is already registered to this building.']);
 
         if (($validated['meralco_account_ref'] ?? null) === null) {
             unset($validated['meralco_account_ref']);
